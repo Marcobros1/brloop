@@ -892,6 +892,11 @@ static int slide_snapshot(PanelId panel, SlideCtl *out)
  * g_slide_direction: -1 = old leaves left / new enters from right
  * (Library -> Settings), +1 = old leaves right / new enters from left
  * (Settings -> Library). */
+/* Mueve los controles del panel que sale y del que entra en un solo ciclo
+ * de defer: todos comparten el mismo padre, así el reposicionamiento es
+ * atomico por frame y no hay pintados intermedios por control que parpadeen
+ * la pantalla durante el desplazamiento (Q-170). Sin bRepaint=TRUE y sin
+ * copiar bits: cada frame invalida solo su rastro en slide_paint_frame(). */
 static void apply_slide_offsets(double progress)
 {
     int i;
@@ -899,25 +904,28 @@ static void apply_slide_offsets(double progress)
                                          g_slide_direction);
     int off_new = panel_slide_new_offset(progress, g_slide_panel_width,
                                          g_slide_direction);
-
-    for (i = 0; i < g_slide_from_n; i++) {
-        RECT *r = &g_slide_from[i].rc;
-        MoveWindow(g_slide_from[i].hwnd, r->left + off_old, r->top,
-                   r->right - r->left, r->bottom - r->top, TRUE);
-    }
-    for (i = 0; i < g_slide_to_n; i++) {
-        RECT *r = &g_slide_to[i].rc;
-        MoveWindow(g_slide_to[i].hwnd, r->left + off_new, r->top,
-                   r->right - r->left, r->bottom - r->top, TRUE);
+    UINT fl = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE;
+    HDWP d = BeginDeferWindowPos(g_slide_from_n + g_slide_to_n);
+    if (d) {
+        for (i = 0; i < g_slide_from_n; i++) {
+            RECT *r = &g_slide_from[i].rc;
+            d = DeferWindowPos(d, g_slide_from[i].hwnd, NULL,
+                               r->left + off_old, r->top, 0, 0, fl);
+        }
+        for (i = 0; i < g_slide_to_n; i++) {
+            RECT *r = &g_slide_to[i].rc;
+            d = DeferWindowPos(d, g_slide_to[i].hwnd, NULL,
+                               r->left + off_new, r->top, 0, 0, fl);
+        }
+        if (d)
+            EndDeferWindowPos(d);
     }
 }
 
-/* Un frame del slide en movimiento: cada control movido se invalida en la
- * posición que acaba de dejar y en la que ocupa ahora, y se fuerza el
- * repintado inmediato. Así el texto se dibuja solo en la posición actual de
- * cada control y no quedan restos en las posiciones intermedias del trayecto
- * (criterio 5: no quedan restos visuales al terminar el efecto; Q-170:
- * texto limpio durante los 200 ms de movimiento). */
+/* Un frame del slide en movimiento: cada control movido invalida el rastro
+ * que ocupa entre el frame anterior y el actual, para que el sistema repinte
+ * solo esa zona sin pintados intermedios por control (criterio 5: sin restos
+ * visuales al terminar; Q-170: texto limpio durante los 200 ms). */
 static void slide_paint_frame(double progress)
 {
     RECT u = { 0, 0, 0, 0 };
@@ -946,12 +954,13 @@ static void slide_paint_frame(double progress)
 
     g_slide_prev_progress = progress;
 
-    if (!first) {
-        /* Invalida el rastro del frame y lo repinta de inmediato: cada
-         * control en su posición actual, fondo limpio en la que deja. */
-        RedrawWindow(g_hwnd, &u, NULL, RDW_INVALIDATE | RDW_UPDATENOW |
-                                        RDW_ALLCHILDREN);
-    }
+    /* Invalida solo el rastro del frame (salida y entrada de cada control).
+     * Sin repintado inmediato ni pintado forzado de todos los hijos: el
+     * desplazamiento es atomico por frame y el sistema repinta en su ritmo,
+     * sin los bloques con borde duro del parpadeo (criterio 5: sin restos
+     * visuales al terminar; Q-170). */
+    if (!first)
+        InvalidateRect(g_hwnd, &u, FALSE);
 }
 
 /* Union of the outgoing and incoming rects, repainted once the slide ends
