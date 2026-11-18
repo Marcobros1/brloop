@@ -1055,25 +1055,58 @@ void start_mode_slide(int mode_to)
 }
 
 /* Ends the mode change: the outgoing controls are hidden, the incoming ones
- * are back at their layout position, and the area is repainted. */
+ * are back at their layout position, and the panel area is repainted. */
 static void finish_mode_slide(void)
 {
     int i;
     KillTimer(g_hwnd, TIMER_SLIDE);
     g_slide_active = 0;
-    /* Invalida toda el area antes de reposicionar: borra cualquier resto
-     * de pixeles del desplazamiento (botones clonados en posiciones
-     * intermedias). Sin FillRect ni PrintWindow. */
-    InvalidateRect(g_hwnd, NULL, TRUE);
+
+    /* Calculate the union of the outgoing controls at their final shifted
+     * position (where they actually are before being hidden). The outgoing
+     * panel slid by g_slide_panel_width in g_slide_direction; apply that
+     * offset to each control's normal rect to get its final position. */
+    RECT rcOutgoingUnion = { 0, 0, 0, 0 };
+    int hasOutgoing = 0;
+    int finalOffset = panel_slide_old_offset(1.0, g_slide_panel_width,
+                                             g_slide_direction);
+    for (i = 0; i < g_slide_from_n; i++) {
+        RECT rc = g_slide_from[i].rc;
+        rc.left += finalOffset;
+        rc.right += finalOffset;
+        if (!hasOutgoing) { rcOutgoingUnion = rc; hasOutgoing = 1; }
+        else UnionRect(&rcOutgoingUnion, &rcOutgoingUnion, &rc);
+    }
+
     for (i = 0; i < g_slide_from_n; i++)
         ShowWindow(g_slide_from[i].hwnd, SW_HIDE);
     layout();
     slide_invalidate_union();
     slide_invalidate_mode_buttons();
-    /* Forza el repintado inmediato de toda el area y todos los hijos:
-     * elimina restos de pixeles del desplazamiento. Sin FillRect ni
-     * PrintWindow. */
-    RedrawWindow(g_hwnd, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+
+    /* Repaint the central panel area (groupLib + groupInfo + groupSpeed)
+     * plus the area where the outgoing controls actually ended up, to clear
+     * any residue left by the outgoing mode's controls. */
+    {
+        RECT rcUnion = { 0, 0, 0, 0 };
+        int first = 1;
+        HWND panels[3] = { g_controls.groupLib, g_controls.groupInfo, g_controls.groupSpeed };
+        for (i = 0; i < 3; i++) {
+            RECT rc;
+            if (panels[i] && GetWindowRect(panels[i], &rc)) {
+                MapWindowPoints(NULL, g_hwnd, (POINT *)&rc, 2);
+                if (first) { rcUnion = rc; first = 0; }
+                else UnionRect(&rcUnion, &rcUnion, &rc);
+            }
+        }
+        if (hasOutgoing) {
+            if (first) { rcUnion = rcOutgoingUnion; first = 0; }
+            else UnionRect(&rcUnion, &rcUnion, &rcOutgoingUnion);
+        }
+        if (!first)
+            RedrawWindow(g_hwnd, &rcUnion, NULL,
+                         RDW_INVALIDATE | RDW_UPDATENOW | RDW_ERASE);
+    }
 }
 
 /* Shows the controls of `mode` and hides the rest (no layout). Used by the
