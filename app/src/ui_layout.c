@@ -164,14 +164,26 @@ void layout(void)
     if (cw < scale(100) || ch < scale(100))
         return;
 
-    SendMessageW(g_controls.status, WM_SIZE, 0, 0);
-    move_ctl(g_controls.status, 0, ch - statusH, cw, statusH);
-    /* Status text cut at the edge, no "...", and not under the size grip
-     * (SBARS_SIZEGRIP, ~16 px right at 96 DPI). */
+    /* WM_SIZE and SB_SETPARTS repaint the whole status bar, so they run only
+     * when its size changes; the mode slide calls layout() and must not
+     * make the bar flicker. */
     {
-        int statusPart = cw - scale(16);
-        if (g_controls.status && statusPart > 0)
-            SendMessageW(g_controls.status, SB_SETPARTS, 1, (LPARAM)&statusPart);
+        static HWND lastBar;
+        static int lastW = -1, lastH = -1, lastStatusH = -1;
+        if (g_controls.status != lastBar || cw != lastW || ch != lastH
+            || statusH != lastStatusH) {
+            int statusPart = cw - scale(16);
+            lastBar = g_controls.status;
+            lastW = cw;
+            lastH = ch;
+            lastStatusH = statusH;
+            SendMessageW(g_controls.status, WM_SIZE, 0, 0);
+            move_ctl(g_controls.status, 0, ch - statusH, cw, statusH);
+            /* Status text cut at the edge, no "...", and not under the size
+             * grip (SBARS_SIZEGRIP, ~16 px right at 96 DPI). */
+            if (g_controls.status && statusPart > 0)
+                SendMessageW(g_controls.status, SB_SETPARTS, 1, (LPARAM)&statusPart);
+        }
     }
 
     /* Mode bar across the top, full width (A2). The two buttons share
