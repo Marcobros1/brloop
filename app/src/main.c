@@ -809,7 +809,8 @@ static int g_slide_active;      /* 1 = slide in progress */
 static int g_slide_panel_width; /* width of the sliding panel (groupLib) */
 static int g_slide_direction;   /* -1 = old leaves left (Library->Settings),
                                    +1 = old leaves right (Settings->Library) */
-static double g_slide_prev_progress; /* progreso del frame anterior del slide */
+static int g_slide_finishing_library; /* 1 = finish_mode_slide() into Library */
+static int g_slide_hold_band;   /* 1 = parent erase skips the slide band */
 
 /* Panel slide (Q-170), window side. Every control of the outgoing panel
  * (ui_panels.c, set of g_slide_mode_from) moves with panel_slide_old_offset();
@@ -893,10 +894,8 @@ static int slide_snapshot(PanelId panel, SlideCtl *out)
  * (Library -> Settings), +1 = old leaves right / new enters from left
  * (Settings -> Library). */
 /* Mueve los controles del panel que sale y del que entra en un solo ciclo
- * de defer: todos comparten el mismo padre, así el reposicionamiento es
- * atomico por frame y no hay pintados intermedios por control que parpadeen
- * la pantalla durante el desplazamiento (Q-170). Sin bRepaint=TRUE y sin
- * copiar bits: cada frame invalida solo su rastro en slide_paint_frame(). */
+ * de defer y sin repintar (SWP_NOREDRAW): la pantalla solo cambia cuando
+ * slide_present() copia el frame completo desde memoria (Q-170). */
 static void apply_slide_offsets(double progress)
 {
     int i;
@@ -904,7 +903,7 @@ static void apply_slide_offsets(double progress)
                                          g_slide_direction);
     int off_new = panel_slide_new_offset(progress, g_slide_panel_width,
                                          g_slide_direction);
-    UINT fl = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE;
+    UINT fl = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOREDRAW;
     HDWP d = BeginDeferWindowPos(g_slide_from_n + g_slide_to_n);
     if (d) {
         for (i = 0; i < g_slide_from_n; i++) {
@@ -922,52 +921,12 @@ static void apply_slide_offsets(double progress)
     }
 }
 
-/* Un frame del slide en movimiento: cada control movido invalida el rastro
- * que ocupa entre el frame anterior y el actual, para que el sistema repinte
- * solo esa zona sin pintados intermedios por control (criterio 5: sin restos
- * visuales al terminar; Q-170: texto limpio durante los 200 ms). */
-static void slide_paint_frame(double progress)
+/* Panel band of the slide: union of the outgoing and incoming rects, widened
+ * by a panel width (the moving rects reach that far), clipped to the client.
+ * Returns 0 when there is nothing to draw. */
+static int slide_band(RECT *band)
 {
-    RECT u = { 0, 0, 0, 0 };
-    int i, first = 1;
-
-    for (i = 0; i < g_slide_from_n; i++) {
-        RECT *r = &g_slide_from[i].rc;
-        RECT w = panel_slide_frame_rect(r,
-            panel_slide_old_offset(g_slide_prev_progress, g_slide_panel_width,
-                                   g_slide_direction),
-            panel_slide_old_offset(progress, g_slide_panel_width,
-                                   g_slide_direction));
-        if (first) { u = w; first = 0; }
-        else UnionRect(&u, &u, &w);
-    }
-    for (i = 0; i < g_slide_to_n; i++) {
-        RECT *r = &g_slide_to[i].rc;
-        RECT w = panel_slide_frame_rect(r,
-            panel_slide_new_offset(g_slide_prev_progress, g_slide_panel_width,
-                                   g_slide_direction),
-            panel_slide_new_offset(progress, g_slide_panel_width,
-                                   g_slide_direction));
-        if (first) { u = w; first = 0; }
-        else UnionRect(&u, &u, &w);
-    }
-
-    g_slide_prev_progress = progress;
-
-    /* Invalida solo el rastro del frame (salida y entrada de cada control).
-     * Sin repintado inmediato ni pintado forzado de todos los hijos: el
-     * desplazamiento es atomico por frame y el sistema repinta en su ritmo,
-     * sin los bloques con borde duro del parpadeo (criterio 5: sin restos
-     * visuales al terminar; Q-170). */
-    if (!first)
-        InvalidateRect(g_hwnd, &u, FALSE);
-}
-
-/* Union of the outgoing and incoming rects, repainted once the slide ends
- * (or while it moves). Only the panel area is invalidated, never the window. */
-static void slide_invalidate_union(void)
-{
-    RECT u = { 0, 0, 0, 0 };
+    RECT u = { 0, 0, 0, 0 }, client;
     int i, first = 1;
     for (i = 0; i < g_slide_from_n; i++) {
         if (first) { u = g_slide_from[i].rc; first = 0; }
@@ -977,14 +936,83 @@ static void slide_invalidate_union(void)
         if (first) { u = g_slide_to[i].rc; first = 0; }
         else UnionRect(&u, &u, &g_slide_to[i].rc);
     }
-    if (!first) {
-        /* The moving rects can cover up to a panel width beyond their normal
-         * place; widen the invalid area by that much so no residue stays. */
-        int pad = g_slide_panel_width;
-        u.left -= pad;
-        u.right += pad;
-        InvalidateRect(g_hwnd, &u, FALSE);
+    if (first)
+        return 0;
+    u.left -= g_slide_panel_width;
+    u.right += g_slide_panel_width;
+    GetClientRect(g_hwnd, &client);
+    return IntersectRect(band, &u, &client);
+}
+
+/* Double buffer of the slide (Q-170). The parent has no WS_CLIPCHILDREN, so
+ * a normal repaint erases the band and then each child paints on top: the
+ * background shows between the two. Here the background and every visible
+ * child in the band (bottom of the z-order first, through WM_PRINT) go into
+ * a memory bitmap, which is copied to the screen in one BitBlt per frame. */
+static void slide_present(void)
+{
+    RECT band;
+    HDC wdc, mdc;
+    HBITMAP bmp, oldBmp;
+    HWND child;
+    int w, h, pass;
+
+    if (!slide_band(&band))
+        return;
+    w = band.right - band.left;
+    h = band.bottom - band.top;
+    wdc = GetDC(g_hwnd);
+    if (!wdc)
+        return;
+    mdc = CreateCompatibleDC(wdc);
+    bmp = mdc ? CreateCompatibleBitmap(wdc, w, h) : NULL;
+    if (!bmp) {
+        if (mdc) DeleteDC(mdc);
+        ReleaseDC(g_hwnd, wdc);
+        InvalidateRect(g_hwnd, &band, TRUE);
+        return;
     }
+    oldBmp = (HBITMAP)SelectObject(mdc, bmp);
+    {
+        RECT all = { 0, 0, w, h };
+        FillRect(mdc, &all, g_brushBg);
+    }
+
+    /* Group boxes go first: they sit above their contents in the z-order, and
+     * painting them last would erase the controls drawn inside them. */
+    for (pass = 0; pass < 2; pass++) {
+        child = GetWindow(g_hwnd, GW_CHILD);
+        if (child)
+            child = GetWindow(child, GW_HWNDLAST);
+        for (; child; child = GetWindow(child, GW_HWNDPREV)) {
+            RECT rc, x;
+            int saved;
+            int group = child == g_controls.groupLib || child == g_controls.groupInfo
+                        || child == g_controls.groupSpeed || child == g_controls.groupPlay;
+            if (group != (pass == 0))
+                continue;
+            if (!IsWindowVisible(child) || !GetWindowRect(child, &rc))
+                continue;
+            MapWindowPoints(NULL, g_hwnd, (POINT *)&rc, 2);
+            if (!IntersectRect(&x, &rc, &band))
+                continue;
+            saved = SaveDC(mdc);
+            SetViewportOrgEx(mdc, rc.left - band.left, rc.top - band.top, NULL);
+            IntersectClipRect(mdc, 0, 0, rc.right - rc.left, rc.bottom - rc.top);
+            SendMessageW(child, WM_PRINT, (WPARAM)mdc,
+                         PRF_NONCLIENT | PRF_CLIENT | PRF_ERASEBKGND | PRF_CHILDREN);
+            RestoreDC(mdc, saved);
+        }
+    }
+
+    BitBlt(wdc, band.left, band.top, w, h, mdc, 0, 0, SRCCOPY);
+    SelectObject(mdc, oldBmp);
+    DeleteObject(bmp);
+    DeleteDC(mdc);
+    ReleaseDC(g_hwnd, wdc);
+    /* The band on screen is already the finished frame: drop pending paints
+     * there, or they would erase it again before the children repaint. */
+    RedrawWindow(g_hwnd, &band, NULL, RDW_VALIDATE | RDW_NOERASE | RDW_ALLCHILDREN);
 }
 
 /* The mode buttons sit above the panels, outside the slide's union, so they
@@ -1032,6 +1060,7 @@ void start_mode_slide(int mode_to)
     /* State changes at once. Showing the incoming panel and laying it out
      * puts its controls at their normal positions. */
     g_active_mode = mode_to;
+    g_slide_hold_band = 1;
     set_active_mode_visibility(mode_to);
     layout();
     g_slide_to_n = slide_snapshot(mode_to == 0 ? PANEL_LIBRARY : PANEL_SETTINGS,
@@ -1042,15 +1071,15 @@ void start_mode_slide(int mode_to)
         int i;
         for (i = 0; i < g_slide_to_n; i++)
             SetWindowPos(g_slide_to[i].hwnd, HWND_TOP, 0, 0, 0, 0,
-                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW);
     }
 
     g_slide_active = 1;
     anim_start(&g_slide_anim, GetTickCount(), SLIDE_DURATION_MS);
     SetTimer(g_hwnd, TIMER_SLIDE, 16, NULL);
     apply_slide_offsets(0.0);
-    g_slide_prev_progress = 0.0;
-    slide_invalidate_union();
+    slide_present();
+    g_slide_hold_band = 0;
     slide_invalidate_mode_buttons();
 }
 
@@ -1061,51 +1090,36 @@ static void finish_mode_slide(void)
     int i;
     KillTimer(g_hwnd, TIMER_SLIDE);
     g_slide_active = 0;
-
-    /* Calculate the union of the outgoing controls at their final shifted
-     * position (where they actually are before being hidden). The outgoing
-     * panel slid by g_slide_panel_width in g_slide_direction; apply that
-     * offset to each control's normal rect to get its final position. */
-    RECT rcOutgoingUnion = { 0, 0, 0, 0 };
-    int hasOutgoing = 0;
-    int finalOffset = panel_slide_old_offset(1.0, g_slide_panel_width,
-                                             g_slide_direction);
-    for (i = 0; i < g_slide_from_n; i++) {
-        RECT rc = g_slide_from[i].rc;
-        rc.left += finalOffset;
-        rc.right += finalOffset;
-        if (!hasOutgoing) { rcOutgoingUnion = rc; hasOutgoing = 1; }
-        else UnionRect(&rcOutgoingUnion, &rcOutgoingUnion, &rc);
-    }
+    g_slide_finishing_library = (g_slide_mode_to == 0);
+    g_slide_hold_band = 1;
 
     for (i = 0; i < g_slide_from_n; i++)
         ShowWindow(g_slide_from[i].hwnd, SW_HIDE);
     layout();
-    slide_invalidate_union();
     slide_invalidate_mode_buttons();
 
-    /* Repaint the central panel area (groupLib + groupInfo + groupSpeed)
-     * plus the area where the outgoing controls actually ended up, to clear
-     * any residue left by the outgoing mode's controls. */
-    {
-        RECT rcUnion = { 0, 0, 0, 0 };
-        int first = 1;
-        HWND panels[3] = { g_controls.groupLib, g_controls.groupInfo, g_controls.groupSpeed };
-        for (i = 0; i < 3; i++) {
-            RECT rc;
-            if (panels[i] && GetWindowRect(panels[i], &rc)) {
-                MapWindowPoints(NULL, g_hwnd, (POINT *)&rc, 2);
-                if (first) { rcUnion = rc; first = 0; }
-                else UnionRect(&rcUnion, &rcUnion, &rc);
-            }
-        }
-        if (hasOutgoing) {
-            if (first) { rcUnion = rcOutgoingUnion; first = 0; }
-            else UnionRect(&rcUnion, &rcUnion, &rcOutgoingUnion);
-        }
-        if (!first)
-            RedrawWindow(g_hwnd, &rcUnion, NULL,
-                         RDW_INVALIDATE | RDW_UPDATENOW | RDW_ERASE);
+    /* The band covers the central panels and where the outgoing controls
+     * ended up, so the last frame also clears their residue. */
+    slide_present();
+    g_slide_hold_band = 0;
+    g_slide_finishing_library = 0;
+}
+
+/* While the slide into Library finishes, the parent (no WS_CLIPCHILDREN)
+ * would erase over the list and the action buttons, flashing the window
+ * colour before they repaint. They paint opaque, so they are left out. */
+static void exclude_opaque_library_controls(HDC hdc)
+{
+    HWND opaque[4] = { g_controls.list, g_controls.btnOpen,
+                       g_controls.btnRemove, g_controls.btnClear };
+    int i;
+    for (i = 0; i < 4; i++) {
+        RECT rc;
+        if (!opaque[i] || !IsWindowVisible(opaque[i])
+            || !GetWindowRect(opaque[i], &rc))
+            continue;
+        MapWindowPoints(NULL, g_hwnd, (POINT *)&rc, 2);
+        ExcludeClipRect(hdc, rc.left, rc.top, rc.right, rc.bottom);
     }
 }
 
@@ -1253,6 +1267,18 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         layout();
         return 0;
 
+    case WM_ERASEBKGND:
+        if (g_slide_finishing_library)
+            exclude_opaque_library_controls((HDC)wp);
+        /* Hiding, showing and laying out the panels erases the band at once;
+         * slide_present() paints that band from memory right after. */
+        if (g_slide_hold_band) {
+            RECT band;
+            if (slide_band(&band))
+                ExcludeClipRect((HDC)wp, band.left, band.top, band.right, band.bottom);
+        }
+        return DefWindowProcW(hwnd, msg, wp, lp);
+
     case WM_SETTINGCHANGE:
         /* Windows app colour mode changed: re-read it when the saved choice is
          * SYSTEM, then repaint with the new palette. */
@@ -1296,7 +1322,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 finish_mode_slide();
             else {
                 apply_slide_offsets(progress);
-                slide_paint_frame(progress);
+                slide_present();
             }
         }
         return 0;
