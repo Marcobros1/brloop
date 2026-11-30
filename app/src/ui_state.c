@@ -14,7 +14,7 @@ HFONT g_font;
 int g_font_loaded;
 HBRUSH g_brushFace;
 HBRUSH g_brushBg;
-HBRUSH g_brushBorde;
+HBRUSH g_brushBorder;
 ThemeChoice g_theme_choice = THEME_SYSTEM;
 int g_ui_theme_dark;
 int g_active_mode;

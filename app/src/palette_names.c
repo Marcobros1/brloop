@@ -1,4 +1,4 @@
-/* Palette names from the catalog (paletas-catalogo.md), Ficha column only. */
+/* Palette names from the catalog (paletas-catalogo.md), name column only. */
 /* Wii Blanco is first by design; the rest are sorted A-Z. No hex, no variants. */
 
 static const char *const palette_names[] = {

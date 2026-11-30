@@ -19,10 +19,11 @@ extern "C" {
 int panel_slide_old_offset(double progress, int width, int direction);
 int panel_slide_new_offset(double progress, int width, int direction);
 
-/* Unión de las dos posiciones que ocupa un control entre dos frames
- * consecutivos del slide: `rc` desplazado por `off_prev` (donde estaba) y
- * por `off_curr` (dónde está). Sirve para invalidar solo el rastro del
- * control al moverse, sin tocar el resto de la ventana. No HWND, no timer. */
+/* Union of the two positions a control occupies between two consecutive
+ * frames of the slide: `rc` offset by `off_prev` (where it was) and by
+ * `off_curr` (where it is). It serves to invalidate only the control's
+ * trail as it moves, without touching the rest of the window. No HWND, no
+ * timer. */
 RECT panel_slide_frame_rect(const RECT *rc, int off_prev, int off_curr);
 
 #ifdef __cplusplus

@@ -236,7 +236,7 @@ void remove_track(int idx)
     }
 }
 
-/* "Limpiar": stop playback, free every row's strings and empty the list.
+/* "Clear": stop playback, free every row's strings and empty the list.
  * The g_library.rows buffer itself is kept (capacity reuse across clears; it is
  * process-lifetime state like the rest of the globals and is reclaimed by
  * the OS at exit). */

@@ -17,11 +17,11 @@ extern HFONT g_font;                /* shared UI font for all controls */
 extern int g_font_loaded;
 extern HBRUSH g_brushFace;          /* panel background (group boxes, labels) */
 extern HBRUSH g_brushBg;            /* client area background */
-extern HBRUSH g_brushBorde;         /* control borders */
+extern HBRUSH g_brushBorder;        /* control borders */
 extern ThemeChoice g_theme_choice;  /* saved theme choice */
 extern int g_ui_theme_dark;         /* 1 = dark theme in force */
 extern Palette g_palette;           /* active catalogue palette (main.c) */
-extern int g_active_mode;           /* 0 = Biblioteca, 2 = Ajustes */
+extern int g_active_mode;           /* 0 = Library, 2 = Settings */
 extern LibraryState g_library;
 extern PlayerSnapshot g_player_snapshot;
 extern uint32_t g_last_reported_error;

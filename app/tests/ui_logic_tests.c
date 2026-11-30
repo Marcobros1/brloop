@@ -256,12 +256,12 @@ static void test_palette_load_two_variants(void)
     Palette p;
     size_t i;
 
-    note("== palette_load, name with Claro and Oscuro ==");
+    note("== palette_load, name with light and dark ==");
 
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         check(palette_load(cases[i].name, "Claro", &p) == 1 &&
               p.background.light == cases[i].light && p.background.dark == cases[i].dark,
-              "%s: background light/dark are its Claro/Oscuro bg", cases[i].name);
+              "%s: background light/dark match its light/dark entries", cases[i].name);
     }
 
     check(palette_load("Metroid Prime", "Claro", &p) == 1 &&
@@ -272,7 +272,7 @@ static void test_palette_load_two_variants(void)
           p.playing.light == RGB(0x1B, 0x61, 0x2F) && p.playing.dark == RGB(0x8F, 0xE3, 0x9A) &&
           p.paused.light == RGB(0x82, 0x45, 0x00) && p.paused.dark == RGB(0xFF, 0xB3, 0x6B) &&
           p.finished.light == RGB(0x1F, 0x4E, 0x8C) && p.finished.dark == RGB(0x9D, 0xC3, 0xFF),
-          "Metroid Prime (visor): every field maps to its row's Claro/Oscuro value");
+          "Metroid Prime (visor): every field maps to its row's light/dark value");
 }
 
 /* A name with one variant copies that variant to the missing side. */
@@ -286,26 +286,26 @@ static void test_palette_load_single_variant(void)
           p.background.light == RGB(0xE3, 0xE3, 0xE3) && p.background.dark == RGB(0xE3, 0xE3, 0xE3) &&
           p.accent.light == RGB(0x0A, 0x6B, 0xA1) && p.accent.dark == RGB(0x0A, 0x6B, 0xA1) &&
           p.text.dark == RGB(0x00, 0x00, 0x00),
-          "Wii Blanco (Claro only): dark side copies Claro");
+          "Wii Blanco (light only): dark side copies light");
 
     check(palette_load("GameCube Jet Black", "Oscuro", &p) == 1 &&
           p.background.light == RGB(0x0F, 0x0F, 0x12) && p.background.dark == RGB(0x0F, 0x0F, 0x12) &&
           p.accent.light == RGB(0x7C, 0xB8, 0xFF) && p.accent.dark == RGB(0x7C, 0xB8, 0xFF) &&
           p.text.light == RGB(0xFF, 0xFF, 0xFF),
-          "GameCube Jet Black (Oscuro only): light side copies Oscuro");
+          "GameCube Jet Black (dark only): light side copies dark");
 }
 
 /* The variant argument is ignored: both sides load whatever it says. */
 static void test_palette_load_ignores_variant(void)
 {
-    Palette claro, oscuro;
+    Palette light, dark;
 
     note("== palette_load, variant argument is ignored ==");
 
-    check(palette_load("Metroid Prime", "Claro", &claro) == 1 &&
-          palette_load("Metroid Prime", "Oscuro", &oscuro) == 1 &&
-          memcmp(&claro, &oscuro, sizeof claro) == 0,
-          "Metroid Prime (visor): Claro and Oscuro requests fill the same palette");
+    check(palette_load("Metroid Prime", "Claro", &light) == 1 &&
+          palette_load("Metroid Prime", "Oscuro", &dark) == 1 &&
+          memcmp(&light, &dark, sizeof light) == 0,
+          "Metroid Prime (visor): light and dark requests fill the same palette");
 }
 
 static void test_palette_load_rejects(void)
@@ -321,9 +321,9 @@ static void test_palette_load_rejects(void)
 }
 
 /* Secondary text: 70% text over 30% surface, per channel, integer division.
- * Metroid Prime Claro: text 000000, surface DECFB5 -> 66,62,54.
- * Oscuro: text FFFFFF, surface 3C2A14 -> 196,191,184. */
-static void test_texto_secundario(void)
+ * Metroid Prime light: text 000000, surface DECFB5 -> 66,62,54.
+ * dark: text FFFFFF, surface 3C2A14 -> 196,191,184. */
+static void test_secondary_text(void)
 {
     Palette p;
 
@@ -366,14 +366,14 @@ static double luminance(COLORREF c)
 
 static double contrast_ratio(COLORREF a, COLORREF b)
 {
-    double la = luminance(a), lb = luminance(b);
+    double lum_a = luminance(a), lum_b = luminance(b);
 
-    if (la < lb) {
-        double t = la;
-        la = lb;
-        lb = t;
+    if (lum_a < lum_b) {
+        double t = lum_a;
+        lum_a = lum_b;
+        lum_b = t;
     }
-    return (la + 0.05) / (lb + 0.05);
+    return (lum_a + 0.05) / (lum_b + 0.05);
 }
 
 /* Every catalog variant: the main text and the three state texts (playing,
@@ -841,20 +841,20 @@ static void test_slide_new_offset_reverse_clamp(void)
           "p>1: new offset clamped to 0");
 }
 
-/* panel_slide_frame_rect: el rastro de un control entre dos frames cubre la
- * posición de salida y la de entrada, sin crecer en alto. Usado por el
- * repintado inmediato de cada frame del slide (Q-170). */
+/* panel_slide_frame_rect: the trail of a control between two frames covers the
+ * exit position and the entry position, without growing in height. Used by the
+ * immediate repaint of each frame of the slide (Q-170). */
 static void test_slide_frame_rect_covers_both_positions(void)
 {
     RECT rc = { 100, 50, 140, 90 };
 
-    note("== panel_slide_frame_rect cubre posición previa y actual ==");
+    note("== panel_slide_frame_rect covers the previous and the current position ==");
     check(panel_slide_frame_rect(&rc, -200, -100).left == 100 - 200 &&
               panel_slide_frame_rect(&rc, -200, -100).right == 140 - 100,
-          "cubre desde la posición previa (-200) hasta la actual (-100)");
+          "covers from the previous position (-200) to the current one (-100)");
     check(panel_slide_frame_rect(&rc, -200, -100).top == 50 &&
               panel_slide_frame_rect(&rc, -200, -100).bottom == 90,
-          "alto sin cambios entre frames");
+          "height unchanged between frames");
 }
 
 static void test_slide_frame_rect_same_offset_is_the_rect(void)
@@ -862,10 +862,10 @@ static void test_slide_frame_rect_same_offset_is_the_rect(void)
     RECT rc = { 100, 50, 140, 90 };
     RECT r = panel_slide_frame_rect(&rc, 0, 0);
 
-    note("== panel_slide_frame_rect, mismo offset en ambos frames ==");
+    note("== panel_slide_frame_rect, same offset in both frames ==");
     check(r.left == rc.left && r.right == rc.right && r.top == rc.top &&
               r.bottom == rc.bottom,
-          "sin movimiento: el rastro es el propio rect del control");
+          "no movement: the trail is the control rect itself");
 }
 
 /* ------------------------------------------------------- panel membership --- */
@@ -947,8 +947,8 @@ static void test_panel_membership_library_set(void)
 
 /* ------------------------------------------------------------ button_style --- */
 
-/* button_style_face_rect: reposo devuelve el rect del control; pulsado lo
- * hunde BUTTON_STYLE_SINK px sin salirse del rect del control. */
+/* button_style_face_rect: at rest it returns the control rect; pressed it
+ * sinks BUTTON_STYLE_SINK px without leaving the control rect. */
 static void test_button_style_face_rect_rest(void)
 {
     RECT rc = { 10, 20, 110, 60 };
@@ -967,15 +967,15 @@ static void test_button_style_face_rect_pressed(void)
 
 static void test_button_style_face_rect_pressed_small_control(void)
 {
-    /* Un control muy pequeño no permite hundir 2 px por cada lado: la cara
-     * se clampea al rect del control y nunca sale de él. */
+    /* A control too small to sink 2 px on each side: the face is clamped to
+     * the control rect and never leaves it. */
     RECT rc = { 0, 0, 3, 3 };
     RECT face = button_style_face_rect(&rc, 1);
     check(face.left == 0 && face.top == 0 && face.right == 3 && face.bottom == 3,
           "tiny control: pressed face clamps to the control rect");
 }
 
-/* button_style_face_fill: activo usa acento, inactivo superficie. */
+/* button_style_face_fill: active uses the accent, inactive the surface. */
 static void test_button_style_face_fill(void)
 {
     COLORREF surface = RGB(0xEE, 0xEE, 0xEE);
@@ -986,8 +986,8 @@ static void test_button_style_face_fill(void)
           "inactive mode button uses the surface fill");
 }
 
-/* button_style_text_fg: deshabilitado usa gris del sistema; habilitado elige
- * blanco sobre fondo oscuro y negro sobre fondo claro (4,5:1 en ambos temas). */
+/* button_style_text_fg: disabled uses the system grey; enabled picks white
+ * on a dark background and black on a light one (4.5:1 in both themes). */
 static void test_button_style_text_fg(void)
 {
     COLORREF dark = RGB(0x1E, 0x14, 0x10);
@@ -1015,7 +1015,7 @@ int main(void)
     test_palette_load_single_variant();
     test_palette_load_ignores_variant();
     test_palette_load_rejects();
-    test_texto_secundario();
+    test_secondary_text();
     test_catalog_getters();
     test_catalog_contrast();
     test_settings_palette();

@@ -181,7 +181,7 @@ static LRESULT CALLBACK progress_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         w = rc.right - rc.left;
         h = rc.bottom - rc.top;
         FillRect(dc, &rc, g_brushBg);
-        FrameRect(dc, &rc, g_brushBorde);
+        FrameRect(dc, &rc, g_brushBorder);
         if (g_progress_total > 0 && w > 2 && h > 2) {
             int span = w - 2;
             int loop_x = -1;
@@ -302,9 +302,9 @@ static void create_controls(HWND parent)
     /* Drop the Windows visual theme so the palette colours apply to the rows.
      * The header keeps the Windows style. */
     SetWindowTheme(g_controls.list, L"", L"");
-    ListView_SetBkColor(g_controls.list, UI_C_SUPERFICIE);
-    ListView_SetTextBkColor(g_controls.list, UI_C_SUPERFICIE);
-    ListView_SetTextColor(g_controls.list, UI_C_PRIMARIO);
+    ListView_SetBkColor(g_controls.list, UI_C_SURFACE);
+    ListView_SetTextBkColor(g_controls.list, UI_C_SURFACE);
+    ListView_SetTextColor(g_controls.list, UI_C_PRIMARY);
 
     memset(&col, 0, sizeof col);
     col.mask = LVCF_FMT | LVCF_WIDTH | LVCF_TEXT;
@@ -365,8 +365,8 @@ static void create_controls(HWND parent)
     g_controls.groupPlay = make_ctl(parent, 0, L"BUTTON", tr(STR_PLAY_GROUP),
                                BS_GROUPBOX, 0, 0, 0, 0, 0);
     /* Transport like an MP3 player: play doubles as pause (its caption says
-     * what the next click does), "Anterior" goes back (or restarts a song
-     * that is more than 3 s in), "Siguiente" moves on to the next library
+     * what the next click does), "Previous" goes back (or restarts a song
+     * that is more than 3 s in), "Next" moves on to the next library
      * row. There is deliberately no separate stop button. */
     /* Owner-drawn: the glyph comes from icons.c and the caption stays as the
      * accessible name, so screen readers and the tooltip still get the word. */
@@ -734,29 +734,29 @@ static void unload_ui_font(void)
  * Called at startup and whenever the theme choice or the system mode changes. */
 static void apply_theme(void)
 {
-    HBRUSH oldBg = g_brushBg, oldBorde = g_brushBorde, oldFace = g_brushFace;
+    HBRUSH oldBg = g_brushBg, oldBorder = g_brushBorder, oldFace = g_brushFace;
     HBRUSH oldFill = g_brushProgFill, oldLoop = g_brushProgLoop, oldMarker = g_brushProgMarker;
 
     g_ui_theme_dark = theme_is_dark_for(g_theme_choice);
-    g_brushBg = CreateSolidBrush(UI_C_FONDO);
-    g_brushBorde = CreateSolidBrush(UI_C_BORDE);
-    g_brushFace = CreateSolidBrush(UI_C_SUPERFICIE);
-    g_brushProgFill = CreateSolidBrush(UI_C_ACENTO);
-    g_brushProgLoop = CreateSolidBrush(UI_C_SECUNDARIO);
-    g_brushProgMarker = CreateSolidBrush(UI_C_ACENTO);
+    g_brushBg = CreateSolidBrush(UI_C_BACKGROUND);
+    g_brushBorder = CreateSolidBrush(UI_C_BORDER);
+    g_brushFace = CreateSolidBrush(UI_C_SURFACE);
+    g_brushProgFill = CreateSolidBrush(UI_C_ACCENT);
+    g_brushProgLoop = CreateSolidBrush(UI_C_SECONDARY);
+    g_brushProgMarker = CreateSolidBrush(UI_C_ACCENT);
 
     /* The window class keeps its own background brush, so point it at the new one. */
     if (g_hwnd)
         SetClassLongPtrW(g_hwnd, GCLP_HBRBACKGROUND, (LONG_PTR)g_brushBg);
 
     if (g_controls.list) {
-        ListView_SetBkColor(g_controls.list, UI_C_SUPERFICIE);
-        ListView_SetTextBkColor(g_controls.list, UI_C_SUPERFICIE);
-        ListView_SetTextColor(g_controls.list, UI_C_PRIMARIO);
+        ListView_SetBkColor(g_controls.list, UI_C_SURFACE);
+        ListView_SetTextBkColor(g_controls.list, UI_C_SURFACE);
+        ListView_SetTextColor(g_controls.list, UI_C_PRIMARY);
     }
 
     if (oldBg) DeleteObject(oldBg);
-    if (oldBorde) DeleteObject(oldBorde);
+    if (oldBorder) DeleteObject(oldBorder);
     if (oldFace) DeleteObject(oldFace);
     if (oldFill) DeleteObject(oldFill);
     if (oldLoop) DeleteObject(oldLoop);
@@ -895,9 +895,9 @@ static int slide_snapshot(PanelId panel, SlideCtl *out)
  * g_slide_direction: -1 = old leaves left / new enters from right
  * (Library -> Settings), +1 = old leaves right / new enters from left
  * (Settings -> Library). */
-/* Mueve los controles del panel que sale y del que entra en un solo ciclo
- * de defer y sin repintar (SWP_NOREDRAW): la pantalla solo cambia cuando
- * slide_present() copia el frame completo desde memoria (Q-170). */
+/* Moves the outgoing panel controls and the incoming ones in a single defer
+ * cycle and without repainting (SWP_NOREDRAW): the screen only changes when
+ * slide_present() copies the full frame from memory (Q-170). */
 static void apply_slide_offsets(double progress)
 {
     int i;
@@ -1214,9 +1214,9 @@ static void set_language(StrLanguage lang)
     update_ui();
 }
 
-/* Devuelve un rect centrado dentro de `rc` escalado al 96 %. Se usa para
- * pintar los botones de transporte y velocidad "encogidos" mientras se
- * mantienen pulsados. El rect original (zona clicable) no cambia. */
+/* Returns a rect centred inside `rc`, scaled to 96 %. Used to paint the
+ * transport and speed buttons "shrunk" while they stay pressed. The original
+ * rect (the clickable area) does not change. */
 static RECT shrink_rect(const RECT *rc, int pct)
 {
     RECT s = *rc;
@@ -1247,15 +1247,15 @@ static COLORREF pick_text_on(COLORREF bg)
     return vs_white >= vs_black ? RGB(0xFF, 0xFF, 0xFF) : RGB(0x00, 0x00, 0x00);
 }
 
-/* Dibuja un botón owner-draw con el estilo A "ficha" (Q-162): borde de 2 px,
- * bisel inferior de 3 px, hundimiento de 2 px al pulsar y foco interior de
- * 3 px. Sin colores nuevos: todo se lee de la paleta (UI_C_*).
+/* Draws an owner-draw button with the style A "card" (Q-162): 2 px border,
+ * 3 px lower bevel, 2 px sink when pressed and 3 px inner focus.
+ * No new colours: everything is read from the palette (UI_C_*).
  *
- * pressed_shrink: cuando está pulsado, aplica el encogido Q-161 (94 %) en
- * lugar del hundimiento 2 px (transporte y velocidad, para no desbordar
- * los botones de 28 px de alto). active: rellena la cara con el acento
- * (botones de modo activo) en lugar de la superficie. draw_icon/kind: dibuja
- * un glifo de transporte en lugar de texto centrado. */
+ * pressed_shrink: while pressed, applies the Q-161 shrink (94 %) instead of
+ * the 2 px sink (transport and speed, so the 28 px tall buttons do not
+ * overflow). active: fills the face with the accent (active mode buttons)
+ * instead of the surface. draw_icon/kind: draws a transport glyph instead of
+ * centred text. */
 static void draw_owner_button(DRAWITEMSTRUCT *dis, int pressed_shrink,
                               int active, const wchar_t *text, IconKind kind,
                               int draw_icon)
@@ -1264,31 +1264,31 @@ static void draw_owner_button(DRAWITEMSTRUCT *dis, int pressed_shrink,
     int disabled = dis->itemState & ODS_DISABLED;
     HDC hdc = dis->hDC;
     RECT rc = dis->rcItem;
-    COLORREF surface = UI_C_SUPERFICIE;
-    COLORREF fill = button_style_face_fill(active, surface, UI_C_ACENTO);
+    COLORREF surface = UI_C_SURFACE;
+    COLORREF fill = button_style_face_fill(active, surface, UI_C_ACCENT);
     COLORREF text_fg = button_style_text_fg(disabled, surface);
-    COLORREF bevel = UI_C_SECUNDARIO;
+    COLORREF bevel = UI_C_SECONDARY;
 
-    /* Fondo del control con el relleno de la cara (acento o superficie). */
+    /* Control background with the face fill (accent or surface). */
     HBRUSH brush = CreateSolidBrush(fill);
     FillRect(hdc, &rc, brush);
     DeleteObject(brush);
 
-    /* Rect de la cara interna: hundida 2 px al pulsar, salvo que se use el
-     * encogido Q-161 (transporte/velocidad). La cara nunca sale del control. */
+    /* Rect of the inner face: sunk 2 px when pressed, unless the Q-161 shrink
+     * is used (transport/speed). The face never leaves the control. */
     RECT face;
     if (pressed_shrink && pressed)
         face = shrink_rect(&rc, BUTTON_STYLE_PRESS_PERCENT);
     else
         face = button_style_face_rect(&rc, pressed);
 
-    /* Borde de 2 px alrededor de la cara. */
-    HPEN pen = CreatePen(PS_SOLID, 2, UI_C_BORDE);
+    /* 2 px border around the face. */
+    HPEN pen = CreatePen(PS_SOLID, 2, UI_C_BORDER);
     HPEN old_pen = (HPEN)SelectObject(hdc, pen);
     HBRUSH old_brush = (HBRUSH)SelectObject(hdc, GetStockObject(NULL_BRUSH));
     Rectangle(hdc, face.left, face.top, face.right, face.bottom);
 
-    /* Bisel inferior de 3 px (tono claro existente, no un color nuevo). */
+    /* 3 px lower bevel (existing light tone, not a new colour). */
     HPEN bevel_pen = CreatePen(PS_SOLID, 3, bevel);
     HPEN old_bevel_pen = (HPEN)SelectObject(hdc, bevel_pen);
     MoveToEx(hdc, face.left, face.bottom - 1, NULL);
@@ -1300,7 +1300,7 @@ static void draw_owner_button(DRAWITEMSTRUCT *dis, int pressed_shrink,
     SelectObject(hdc, old_pen);
     DeleteObject(pen);
 
-    /* Contenido: glifo de transporte o texto centrado. */
+    /* Content: transport glyph or centred text. */
     SetBkMode(hdc, TRANSPARENT);
     SetTextColor(hdc, text_fg);
     SelectObject(hdc, g_font);
@@ -1310,7 +1310,7 @@ static void draw_owner_button(DRAWITEMSTRUCT *dis, int pressed_shrink,
         DrawTextW(hdc, text, -1, &face,
                   DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-    /* Foco interior de 3 px. */
+    /* 3 px inner focus. */
     if (dis->itemState & ODS_FOCUS) {
         RECT focus = rc;
         InflateRect(&focus, -3, -3);
@@ -1405,9 +1405,9 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (dis->CtlType != ODT_BUTTON)
             return FALSE;
 
-        /* Estilo A "ficha" (Q-162): borde de 2 px, bisel inferior de 3 px,
-         * hundimiento de 2 px al pulsar y foco interior de 3 px. Todos los
-         * controles BS_OWNERDRAW pasan por aquí. Sin colores nuevos. */
+        /* Style A "card" (Q-162): 2 px border, 3 px lower bevel, 2 px sink
+         * when pressed and 3 px inner focus. Every BS_OWNERDRAW control goes
+         * through here. No new colours. */
         wchar_t text[64];
         GetWindowTextW(dis->hwndItem, text, 64);
 
@@ -1419,7 +1419,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return TRUE;
         }
         /* Action buttons: open, remove, clear and version use the palette
-         * surface; velocidad also applies the Q-161 94 % shrink when pressed. */
+         * surface; speed also applies the Q-161 94 % shrink when pressed. */
         if (dis->CtlID == IDC_BTN_OPEN || dis->CtlID == IDC_BTN_REMOVE
             || dis->CtlID == IDC_BTN_CLEAR || dis->CtlID == IDC_BTN_PAIR) {
             draw_owner_button(dis, 0, 0, text, ICON_PLAY, 0);
@@ -1465,11 +1465,11 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         HDC hdc = (HDC)wp;
         HWND ctl = (HWND)lp;
         SetBkMode(hdc, TRANSPARENT);
-        /* Default: window background (UI_C_FONDO), no box. So labels,
+        /* Default: window background (UI_C_BACKGROUND), no box. So labels,
          * read-only values, group titles and the loop checkbox do not look
          * like highlighted boxes. */
         HBRUSH brush = g_brushBg;
-        SetBkColor(hdc, UI_C_FONDO);
+        SetBkColor(hdc, UI_C_BACKGROUND);
         if (ctl == g_controls.valState) {
             PlayerState st = g_player_snapshot.state;
             COLORREF c = g_ui_theme_dark ? UI_STATE_DARK_LOADING : UI_STATE_LIGHT_LOADING;
@@ -1481,9 +1481,9 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 c = g_ui_theme_dark ? UI_STATE_DARK_FINISHED : UI_STATE_LIGHT_FINISHED;
             SetTextColor(hdc, c);
         } else if (ctl == g_controls.valSystem) {
-            SetTextColor(hdc, UI_C_SECUNDARIO);
+            SetTextColor(hdc, UI_C_SECONDARY);
         } else {
-            SetTextColor(hdc, UI_C_PRIMARIO);
+            SetTextColor(hdc, UI_C_PRIMARY);
         }
         /* Action and mode buttons keep their surface and border. */
         if (ctl == g_controls.btnOpen || ctl == g_controls.btnRemove
@@ -1496,7 +1496,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             || ctl == g_controls.btnModeLibrary
             || ctl == g_controls.btnModeSettings) {
             brush = g_brushFace;
-            SetBkColor(hdc, UI_C_SUPERFICIE);
+            SetBkColor(hdc, UI_C_SURFACE);
         }
         return (LRESULT)brush;
     }
@@ -1514,9 +1514,9 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             DeleteObject(g_brushBg);
             g_brushBg = NULL;
         }
-        if (g_brushBorde) {
-            DeleteObject(g_brushBorde);
-            g_brushBorde = NULL;
+        if (g_brushBorder) {
+            DeleteObject(g_brushBorder);
+            g_brushBorder = NULL;
         }
         if (g_brushFace) {
             DeleteObject(g_brushFace);

@@ -17,10 +17,10 @@ int panel_slide_new_offset(double progress, int width, int direction)
     return (int)(-direction * width * (1.0 - clamp01(progress)));
 }
 
-/* Unión de las dos posiciones que ocupa un control entre dos frames
- * consecutivos del slide: `rc` desplazado por `off_prev` (donde estaba) y
- * por `off_curr` (dónde está). El resultado cubre ambas posiciones y nada
- * más: sirve para invalidar solo el rastro del control al moverse. */
+/* Union of the two positions a control occupies between two consecutive
+ * frames of the slide: `rc` offset by `off_prev` (where it was) and by
+ * `off_curr` (where it is). The result covers both positions and nothing
+ * else: it serves to invalidate only the control's trail as it moves. */
 RECT panel_slide_frame_rect(const RECT *rc, int off_prev, int off_curr)
 {
     RECT r;

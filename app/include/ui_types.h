@@ -140,13 +140,13 @@ typedef struct {
 #define UI_STATE_DARK_FINISHED   RGB(0xA9,0xC8,0xF0)
 
 /* Active colours, read from g_palette (defined in main.c) for the theme in
- * force. The palette has no border field, so BORDE uses the primary text
- * colour to keep frames visible on the background. */
-#define UI_C_FONDO      palette_background(&g_palette, g_ui_theme_dark)
-#define UI_C_SUPERFICIE palette_surface(&g_palette, g_ui_theme_dark)
-#define UI_C_PRIMARIO   palette_text(&g_palette, g_ui_theme_dark)
-#define UI_C_SECUNDARIO palette_text_secondary(&g_palette, g_ui_theme_dark)
-#define UI_C_ACENTO     palette_accent(&g_palette, g_ui_theme_dark)
-#define UI_C_BORDE      palette_text(&g_palette, g_ui_theme_dark)
+ * force. The palette has no border field, so UI_C_BORDER uses the primary
+ * text colour to keep frames visible on the background. */
+#define UI_C_BACKGROUND palette_background(&g_palette, g_ui_theme_dark)
+#define UI_C_SURFACE    palette_surface(&g_palette, g_ui_theme_dark)
+#define UI_C_PRIMARY    palette_text(&g_palette, g_ui_theme_dark)
+#define UI_C_SECONDARY  palette_text_secondary(&g_palette, g_ui_theme_dark)
+#define UI_C_ACCENT     palette_accent(&g_palette, g_ui_theme_dark)
+#define UI_C_BORDER     palette_text(&g_palette, g_ui_theme_dark)
 
 #endif /* UI_TYPES_H */

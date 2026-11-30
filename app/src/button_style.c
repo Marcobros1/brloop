@@ -1,4 +1,4 @@
-/* button_style.c: pure UI logic for owner-draw buttons (style A, ficha, Q-162).
+/* button_style.c: pure UI logic for owner-draw buttons (style A, card, Q-162).
  *
  * These functions have no window, no GDI device context and no palette
  * dependency: they take values and return values. That makes them testable
@@ -11,7 +11,7 @@
 
 #include <math.h>
 
-/* Luminancia relativa sRGB (misma operación que pick_text_on en main.c). */
+/* Relative sRGB luminance (same operation as pick_text_on in main.c). */
 static double srgb_luminance(int c)
 {
     double v = c / 255.0;
@@ -26,7 +26,7 @@ RECT button_style_face_rect(const RECT *control, int pressed)
         face.top += BUTTON_STYLE_SINK;
         face.right -= BUTTON_STYLE_SINK;
         face.bottom -= BUTTON_STYLE_SINK;
-        /* Clamp: la cara nunca sale del rect del control. */
+        /* Clamp: the face never leaves the control rect. */
         if (face.left < control->left)
             face.left = control->left;
         if (face.top < control->top)
@@ -35,8 +35,8 @@ RECT button_style_face_rect(const RECT *control, int pressed)
             face.right = control->right;
         if (face.bottom > control->bottom)
             face.bottom = control->bottom;
-        /* Si el control es demasiado pequeño para el hundimiento, la cara
-         * se queda en el rect del control (no se hunde). */
+        /* If the control is too small for the sink, the face stays in the
+         * control rect (it does not sink). */
         if (face.right - face.left <= 0 || face.bottom - face.top <= 0)
             return *control;
     }
