@@ -35,6 +35,8 @@
 #include "settings.h"
 #include "icons.h"
 
+#include "button_style.h"
+
 #include "ui_state.h"
 #include "ui_layout.h"
 #include "ui_library.h"
@@ -1245,6 +1247,77 @@ static COLORREF pick_text_on(COLORREF bg)
     return vs_white >= vs_black ? RGB(0xFF, 0xFF, 0xFF) : RGB(0x00, 0x00, 0x00);
 }
 
+/* Dibuja un botón owner-draw con el estilo A "ficha" (Q-162): borde de 2 px,
+ * bisel inferior de 3 px, hundimiento de 2 px al pulsar y foco interior de
+ * 3 px. Sin colores nuevos: todo se lee de la paleta (UI_C_*).
+ *
+ * pressed_shrink: cuando está pulsado, aplica el encogido Q-161 (94 %) en
+ * lugar del hundimiento 2 px (transporte y velocidad, para no desbordar
+ * los botones de 28 px de alto). active: rellena la cara con el acento
+ * (botones de modo activo) en lugar de la superficie. draw_icon/kind: dibuja
+ * un glifo de transporte en lugar de texto centrado. */
+static void draw_owner_button(DRAWITEMSTRUCT *dis, int pressed_shrink,
+                              int active, const wchar_t *text, IconKind kind,
+                              int draw_icon)
+{
+    int pressed = dis->itemState & ODS_SELECTED;
+    int disabled = dis->itemState & ODS_DISABLED;
+    HDC hdc = dis->hDC;
+    RECT rc = dis->rcItem;
+    COLORREF surface = UI_C_SUPERFICIE;
+    COLORREF fill = button_style_face_fill(active, surface, UI_C_ACENTO);
+    COLORREF text_fg = button_style_text_fg(disabled, surface);
+    COLORREF bevel = UI_C_SECUNDARIO;
+
+    /* Fondo del control con el relleno de la cara (acento o superficie). */
+    HBRUSH brush = CreateSolidBrush(fill);
+    FillRect(hdc, &rc, brush);
+    DeleteObject(brush);
+
+    /* Rect de la cara interna: hundida 2 px al pulsar, salvo que se use el
+     * encogido Q-161 (transporte/velocidad). La cara nunca sale del control. */
+    RECT face;
+    if (pressed_shrink && pressed)
+        face = shrink_rect(&rc, BUTTON_STYLE_PRESS_PERCENT);
+    else
+        face = button_style_face_rect(&rc, pressed);
+
+    /* Borde de 2 px alrededor de la cara. */
+    HPEN pen = CreatePen(PS_SOLID, 2, UI_C_BORDE);
+    HPEN old_pen = (HPEN)SelectObject(hdc, pen);
+    HBRUSH old_brush = (HBRUSH)SelectObject(hdc, GetStockObject(NULL_BRUSH));
+    Rectangle(hdc, face.left, face.top, face.right, face.bottom);
+
+    /* Bisel inferior de 3 px (tono claro existente, no un color nuevo). */
+    HPEN bevel_pen = CreatePen(PS_SOLID, 3, bevel);
+    HPEN old_bevel_pen = (HPEN)SelectObject(hdc, bevel_pen);
+    MoveToEx(hdc, face.left, face.bottom - 1, NULL);
+    LineTo(hdc, face.right - 1, face.bottom - 1);
+    SelectObject(hdc, old_bevel_pen);
+    DeleteObject(bevel_pen);
+
+    SelectObject(hdc, old_brush);
+    SelectObject(hdc, old_pen);
+    DeleteObject(pen);
+
+    /* Contenido: glifo de transporte o texto centrado. */
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, text_fg);
+    SelectObject(hdc, g_font);
+    if (draw_icon)
+        icons_draw(hdc, face, kind, text_fg);
+    else if (text)
+        DrawTextW(hdc, text, -1, &face,
+                  DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    /* Foco interior de 3 px. */
+    if (dis->itemState & ODS_FOCUS) {
+        RECT focus = rc;
+        InflateRect(&focus, -3, -3);
+        DrawFocusRect(hdc, &focus);
+    }
+}
+
 /* Main window procedure. WM_CREATE builds controls + timer; WM_NOTIFY turns
  * list selection into select_track(); WM_COMMAND routes buttons; the color
  * messages tint the state label by playback state; WM_DESTROY tears down
@@ -1329,162 +1402,61 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
     case WM_DRAWITEM: {
         DRAWITEMSTRUCT *dis = (DRAWITEMSTRUCT *)lp;
-        IconKind kind;
-        COLORREF fg;
-        COLORREF bg;
-        HBRUSH face;
         if (dis->CtlType != ODT_BUTTON)
             return FALSE;
-        /* Text buttons: language, theme and version pickers (Settings panel,
-         * Q-121, Q-122). */
+
+        /* Estilo A "ficha" (Q-162): borde de 2 px, bisel inferior de 3 px,
+         * hundimiento de 2 px al pulsar y foco interior de 3 px. Todos los
+         * controles BS_OWNERDRAW pasan por aquí. Sin colores nuevos. */
+        wchar_t text[64];
+        GetWindowTextW(dis->hwndItem, text, 64);
+
+        /* Text buttons: language and theme pickers. */
         if (dis->CtlID == IDC_BTN_LANG_EN || dis->CtlID == IDC_BTN_LANG_ES
             || dis->CtlID == IDC_BTN_THEME_SYSTEM || dis->CtlID == IDC_BTN_THEME_LIGHT
             || dis->CtlID == IDC_BTN_THEME_DARK) {
-            wchar_t text[64];
-            COLORREF text_fg = (dis->itemState & ODS_DISABLED)
-                ? GetSysColor(COLOR_GRAYTEXT) : pick_text_on(UI_C_SUPERFICIE);
-            HBRUSH text_bg = CreateSolidBrush(UI_C_SUPERFICIE);
-            GetWindowTextW(dis->hwndItem, text, 64);
-            FillRect(dis->hDC, &dis->rcItem, text_bg);
-            DeleteObject(text_bg);
-            SetBkMode(dis->hDC, TRANSPARENT);
-            SetTextColor(dis->hDC, text_fg);
-            SelectObject(dis->hDC, g_font);
-            DrawTextW(dis->hDC, text, -1, &dis->rcItem,
-                      DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            if (dis->itemState & ODS_FOCUS) {
-                RECT focus = dis->rcItem;
-                InflateRect(&focus, -3, -3);
-                DrawFocusRect(dis->hDC, &focus);
-            }
+            draw_owner_button(dis, 0, 0, text, ICON_PLAY, 0);
             return TRUE;
         }
-        /* Action buttons: open, remove, clear, speed and version use the palette surface. */
+        /* Action buttons: open, remove, clear and version use the palette
+         * surface; velocidad also applies the Q-161 94 % shrink when pressed. */
         if (dis->CtlID == IDC_BTN_OPEN || dis->CtlID == IDC_BTN_REMOVE
-            || dis->CtlID == IDC_BTN_CLEAR || dis->CtlID == IDC_BTN_SPEED
-            || dis->CtlID == IDC_BTN_PAIR) {
-            wchar_t text[64];
-            COLORREF text_fg = (dis->itemState & ODS_DISABLED)
-                ? GetSysColor(COLOR_GRAYTEXT) : pick_text_on(UI_C_SUPERFICIE);
-            RECT text_box = dis->rcItem;
-            int pressed = dis->itemState & ODS_SELECTED;
-            /* Velocidad se encoge entero (94 %: fondo, borde y texto) mientras
-             * está pulsada. Su rect y zona clicable no cambian. */
-            if (dis->CtlID == IDC_BTN_SPEED && pressed) {
-                RECT face_rect = shrink_rect(&dis->rcItem, 94);
-                FillRect(dis->hDC, &dis->rcItem, g_brushBg);
-                FillRect(dis->hDC, &face_rect, g_brushFace);
-                HPEN pen = CreatePen(PS_SOLID, 1, UI_C_BORDE);
-                HPEN old_pen = (HPEN)SelectObject(dis->hDC, pen);
-                HBRUSH old_brush = (HBRUSH)SelectObject(dis->hDC,
-                    GetStockObject(NULL_BRUSH));
-                Rectangle(dis->hDC, face_rect.left, face_rect.top,
-                          face_rect.right, face_rect.bottom);
-                SelectObject(dis->hDC, old_brush);
-                SelectObject(dis->hDC, old_pen);
-                DeleteObject(pen);
-                text_box = face_rect;
-            } else {
-                HBRUSH text_bg = CreateSolidBrush(UI_C_SUPERFICIE);
-                FillRect(dis->hDC, &dis->rcItem, text_bg);
-                DeleteObject(text_bg);
-            }
-            GetWindowTextW(dis->hwndItem, text, 64);
-            SetBkMode(dis->hDC, TRANSPARENT);
-            SetTextColor(dis->hDC, text_fg);
-            SelectObject(dis->hDC, g_font);
-            DrawTextW(dis->hDC, text, -1, &text_box,
-                      DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            if (dis->itemState & ODS_FOCUS) {
-                RECT focus = dis->rcItem;
-                InflateRect(&focus, -3, -3);
-                DrawFocusRect(dis->hDC, &focus);
-            }
+            || dis->CtlID == IDC_BTN_CLEAR || dis->CtlID == IDC_BTN_PAIR) {
+            draw_owner_button(dis, 0, 0, text, ICON_PLAY, 0);
             return TRUE;
         }
-        /* Mode buttons (A2): the active one is painted with accent color and
-         * border (Q-078, WCAG 1.4.1); inactive ones use the surface. */
+        if (dis->CtlID == IDC_BTN_SPEED) {
+            draw_owner_button(dis, 1, 0, text, ICON_PLAY, 0);
+            return TRUE;
+        }
+        /* Mode buttons: the active one is painted with the accent color. */
         if (dis->CtlID == IDC_BTN_MODE_LIBRARY
             || dis->CtlID == IDC_BTN_MODE_SETTINGS) {
             int active = (dis->CtlID == IDC_BTN_MODE_LIBRARY && g_active_mode == 0)
                       || (dis->CtlID == IDC_BTN_MODE_SETTINGS && g_active_mode == 2);
-            HBRUSH modeFace = CreateSolidBrush(active ? UI_C_ACENTO : UI_C_SUPERFICIE);
-            FillRect(dis->hDC, &dis->rcItem, modeFace);
-            DeleteObject(modeFace);
-            if (active) {
-                HPEN pen = CreatePen(PS_SOLID, 2, UI_C_BORDE);
-                HPEN old_pen = (HPEN)SelectObject(dis->hDC, pen);
-                HBRUSH old_brush = (HBRUSH)SelectObject(dis->hDC,
-                    GetStockObject(NULL_BRUSH));
-                Rectangle(dis->hDC, dis->rcItem.left, dis->rcItem.top,
-                          dis->rcItem.right, dis->rcItem.bottom);
-                SelectObject(dis->hDC, old_brush);
-                SelectObject(dis->hDC, old_pen);
-                DeleteObject(pen);
-            }
-            wchar_t text[64];
-            GetWindowTextW(dis->hwndItem, text, 64);
-            SetBkMode(dis->hDC, TRANSPARENT);
-            SetTextColor(dis->hDC, active ? pick_text_on(UI_C_ACENTO) : UI_C_PRIMARIO);
-            SelectObject(dis->hDC, g_font);
-            DrawTextW(dis->hDC, text, -1, &dis->rcItem,
-                      DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            if (dis->itemState & ODS_FOCUS) {
-                RECT focus = dis->rcItem;
-                InflateRect(&focus, -3, -3);
-                DrawFocusRect(dis->hDC, &focus);
-            }
+            draw_owner_button(dis, 0, active, text, ICON_PLAY, 0);
             return TRUE;
         }
+        /* Transport: previous, play/pause and next. Q-161 94 % shrink when
+         * pressed (no 2 px sink, to avoid overflowing the 28 px tall buttons). */
         switch (dis->CtlID) {
         case IDC_BTN_PLAY: {
             TransportLogicalState ls = transport_logical_state(g_player_snapshot.state,
                 g_player_snapshot.speed_ppm == PLAYER_FLSM_SPEED_PPM,
                 g_player_snapshot.pair_sel, g_player_snapshot.pair_count);
-            kind = ls.playing ? ICON_PAUSE : ICON_PLAY;
-            break;
+            draw_owner_button(dis, 1, 0, NULL,
+                              ls.playing ? ICON_PAUSE : ICON_PLAY, 1);
+            return TRUE;
         }
-        case IDC_BTN_PREVIOUS: kind = ICON_PREVIOUS; break;
-        case IDC_BTN_NEXT:     kind = ICON_NEXT; break;
+        case IDC_BTN_PREVIOUS:
+            draw_owner_button(dis, 1, 0, NULL, ICON_PREVIOUS, 1);
+            return TRUE;
+        case IDC_BTN_NEXT:
+            draw_owner_button(dis, 1, 0, NULL, ICON_NEXT, 1);
+            return TRUE;
         default:
             return FALSE;
         }
-        /* Disabled buttons are grey; the rest use the theme accent. */
-        if (dis->itemState & ODS_DISABLED)
-            fg = GetSysColor(COLOR_GRAYTEXT);
-        else
-            fg = UI_C_ACENTO;
-        bg = UI_C_SUPERFICIE;
-        face = CreateSolidBrush(bg);
-        int pressed = dis->itemState & ODS_SELECTED;
-        RECT icon_box = dis->rcItem;
-        /* Anterior, Play y Siguiente se encogen enteros (94 %: fondo, borde
-         * e icono) mientras están pulsados; su rect y zona clicable no cambian. */
-        if (pressed) {
-            RECT face_rect = shrink_rect(&dis->rcItem, 94);
-            FillRect(dis->hDC, &dis->rcItem, g_brushBg);
-            FillRect(dis->hDC, &face_rect, face);
-            HPEN pen = CreatePen(PS_SOLID, 1, UI_C_BORDE);
-            HPEN old_pen = (HPEN)SelectObject(dis->hDC, pen);
-            HBRUSH old_brush = (HBRUSH)SelectObject(dis->hDC,
-                GetStockObject(NULL_BRUSH));
-            Rectangle(dis->hDC, face_rect.left, face_rect.top,
-                      face_rect.right, face_rect.bottom);
-            SelectObject(dis->hDC, old_brush);
-            SelectObject(dis->hDC, old_pen);
-            DeleteObject(pen);
-            icon_box = face_rect;
-        } else {
-            FillRect(dis->hDC, &dis->rcItem, face);
-        }
-        DeleteObject(face);
-        icons_draw(dis->hDC, icon_box, kind, fg);
-        if (dis->itemState & ODS_FOCUS) {
-            RECT focus = dis->rcItem;
-            InflateRect(&focus, -3, -3);
-            DrawFocusRect(dis->hDC, &focus);
-        }
-        return TRUE;
     }
 
     case WM_CTLCOLORSTATIC:

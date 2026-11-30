@@ -26,6 +26,7 @@
 #include "panel_slide.h"
 #include "player.h"
 #include "ui_panels.h"
+#include "button_style.h"
 #include "settings.h"
 #include "strings.h"
 
@@ -944,6 +945,61 @@ static void test_panel_membership_library_set(void)
     }
 }
 
+/* ------------------------------------------------------------ button_style --- */
+
+/* button_style_face_rect: reposo devuelve el rect del control; pulsado lo
+ * hunde BUTTON_STYLE_SINK px sin salirse del rect del control. */
+static void test_button_style_face_rect_rest(void)
+{
+    RECT rc = { 10, 20, 110, 60 };
+    RECT face = button_style_face_rect(&rc, 0);
+    check(face.left == 10 && face.top == 20 && face.right == 110 && face.bottom == 60,
+          "face at rest equals the control rect");
+}
+
+static void test_button_style_face_rect_pressed(void)
+{
+    RECT rc = { 10, 20, 110, 60 };
+    RECT face = button_style_face_rect(&rc, 1);
+    check(face.left == 12 && face.top == 22 && face.right == 108 && face.bottom == 58,
+          "pressed face is shifted %d px and shrinks on each side", BUTTON_STYLE_SINK);
+}
+
+static void test_button_style_face_rect_pressed_small_control(void)
+{
+    /* Un control muy pequeño no permite hundir 2 px por cada lado: la cara
+     * se clampea al rect del control y nunca sale de él. */
+    RECT rc = { 0, 0, 3, 3 };
+    RECT face = button_style_face_rect(&rc, 1);
+    check(face.left == 0 && face.top == 0 && face.right == 3 && face.bottom == 3,
+          "tiny control: pressed face clamps to the control rect");
+}
+
+/* button_style_face_fill: activo usa acento, inactivo superficie. */
+static void test_button_style_face_fill(void)
+{
+    COLORREF surface = RGB(0xEE, 0xEE, 0xEE);
+    COLORREF accent = RGB(0x0A, 0x5D, 0x6B);
+    check(button_style_face_fill(1, surface, accent) == accent,
+          "active mode button uses the accent fill");
+    check(button_style_face_fill(0, surface, accent) == surface,
+          "inactive mode button uses the surface fill");
+}
+
+/* button_style_text_fg: deshabilitado usa gris del sistema; habilitado elige
+ * blanco sobre fondo oscuro y negro sobre fondo claro (4,5:1 en ambos temas). */
+static void test_button_style_text_fg(void)
+{
+    COLORREF dark = RGB(0x1E, 0x14, 0x10);
+    COLORREF light = RGB(0xFD, 0xF6, 0xEF);
+    check(button_style_text_fg(1, dark) == GetSysColor(COLOR_GRAYTEXT),
+          "disabled button text is the system grey");
+    check(button_style_text_fg(0, dark) == RGB(0xFF, 0xFF, 0xFF),
+          "enabled text on dark background is white");
+    check(button_style_text_fg(0, light) == RGB(0x00, 0x00, 0x00),
+          "enabled text on light background is black");
+}
+
 /* -------------------------------------------------------------------- main --- */
 
 int main(void)
@@ -995,6 +1051,12 @@ int main(void)
     test_panel_membership_no_duplicates();
     test_panel_membership_library_set();
     test_panel_membership_settings_set();
+
+    test_button_style_face_rect_rest();
+    test_button_style_face_rect_pressed();
+    test_button_style_face_rect_pressed_small_control();
+    test_button_style_face_fill();
+    test_button_style_text_fg();
 
     {
         char line[200];

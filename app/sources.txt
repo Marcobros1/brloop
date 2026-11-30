@@ -5,6 +5,7 @@ app/src/audio_out.c
 app/src/cli_options.c
 app/src/library.c
 app/src/transport.c
+app/src/button_style.c
 app/src/resampler.c
 app/src/strings.c
 app/src/settings.c
