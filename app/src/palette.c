@@ -103,27 +103,27 @@ static int parse_entry(const palette_entry_t *e, COLORREF c[7])
     return 0;
 }
 
-/* Fills both themes of `out` from the Claro and Oscuro entries of `name`.
+/* Fills both themes of `out` from the light and dark entries of `name`.
  * `variant` is ignored: both sides are always loaded. A missing side copies the other. */
 int palette_load(const char *name, const char *variant, Palette *out)
 {
-    const palette_entry_t *claro, *oscuro;
+    const palette_entry_t *light_entry, *dark_entry;
     COLORREF light[7], dark[7];
 
     (void)variant;
     if (name == NULL || out == NULL)
         return 0;
 
-    claro = find_in_tables(name, "Claro");
-    oscuro = find_in_tables(name, "Oscuro");
-    if (claro == NULL && oscuro == NULL)
+    light_entry = find_in_tables(name, "Claro");
+    dark_entry = find_in_tables(name, "Oscuro");
+    if (light_entry == NULL && dark_entry == NULL)
         return 0;
-    if (claro == NULL)
-        claro = oscuro;
-    if (oscuro == NULL)
-        oscuro = claro;
+    if (light_entry == NULL)
+        light_entry = dark_entry;
+    if (dark_entry == NULL)
+        dark_entry = light_entry;
 
-    if (parse_entry(claro, light) != 0 || parse_entry(oscuro, dark) != 0)
+    if (parse_entry(light_entry, light) != 0 || parse_entry(dark_entry, dark) != 0)
         return 0;
 
     out->background.light = light[0];

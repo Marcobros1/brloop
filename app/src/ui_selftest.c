@@ -168,38 +168,53 @@ static int library_at_least(int count)
 
 static int active_mode_is_2(void)  { return g_active_mode == 2; }
 static int active_mode_is_0(void)  { return g_active_mode == 0; }
+static int slide_done(void)         { return !mode_slide_running(); }
+
+/* 1 when the window reports the control as visible (WS_VISIBLE). */
+static int ctl_visible(HWND h)
+{
+    return (GetWindowLongPtrW(h, GWL_STYLE) & WS_VISIBLE) != 0;
+}
 static int theme_light(void)       { return g_theme_choice == THEME_LIGHT; }
 static int theme_dark(void)        { return g_theme_choice == THEME_DARK; }
 static int theme_system(void)      { return g_theme_choice == THEME_SYSTEM; }
 static int lang_en(void)           { return strings_language() == STR_LANG_EN; }
 static int lang_es(void)           { return strings_language() == STR_LANG_ES; }
 
-/* Phase 1b - modes and theme: the mode bar (Biblioteca / Ajustes) and the
- * theme selector (Claro / Oscuro / Sistema) change through the same
+/* Phase 1b - modes and theme: the mode bar (Library / Settings) and the
+ * theme selector (Light / Dark / System) change through the same
  * WM_COMMAND path as a real click, and the central block follows the mode. */
 static void st_phase_modes_theme(void)
 {
     /* Start in Library mode (create_controls calls set_active_mode(0)). */
-    st_check(g_active_mode == 0, "arranca en modo Biblioteca");
+    st_check(g_active_mode == 0, "starts in Library mode");
 
     /* Switch to Settings: the central block (library) is hidden. */
     send_cmd(IDC_BTN_MODE_SETTINGS);
     wait_until_pred(active_mode_is_2, 2000);
-    st_check(g_active_mode == 2, "modo Ajustes activado");
+    st_check(g_active_mode == 2, "Settings mode activated");
     st_check((GetWindowLongPtrW((*g_test->controls).groupLib, GWL_STYLE) & WS_VISIBLE) == 0,
-             "grupo Biblioteca oculto en modo Ajustes");
+             "Library group hidden in Settings mode");
     st_check((GetWindowLongPtrW((*g_test->controls).list, GWL_STYLE) & WS_VISIBLE) == 0,
-             "lista oculta en modo Ajustes");
+             "list hidden in Settings mode");
+
+    /* Once the slide has ended, no Library control may be left on screen
+     * under the Settings controls (visual overlap, user report). */
+    wait_until_pred(slide_done, 2000);
+    st_check(!ctl_visible((*g_test->controls).btnSpeed),
+             "btnSpeed hidden in Settings mode");
+    st_check(!ctl_visible((*g_test->controls).groupInfo),
+             "groupInfo hidden in Settings mode");
 
     /* Theme and language from the buttons in the Settings panel (Q-121, Q-122).
      * The Settings controls are only visible in this mode. */
     send_cmd(IDC_BTN_THEME_LIGHT);
     wait_until_pred(theme_light, 2000);
-    st_check(g_theme_choice == THEME_LIGHT, "tema claro seleccionado");
+    st_check(g_theme_choice == THEME_LIGHT, "light theme selected");
 
     send_cmd(IDC_BTN_THEME_DARK);
     wait_until_pred(theme_dark, 2000);
-    st_check(g_theme_choice == THEME_DARK, "tema oscuro seleccionado");
+    st_check(g_theme_choice == THEME_DARK, "dark theme selected");
 
     send_cmd(IDC_BTN_THEME_SYSTEM);
     wait_until_pred(theme_system, 2000);
@@ -207,20 +222,30 @@ static void st_phase_modes_theme(void)
 
     send_cmd(IDC_BTN_LANG_EN);
     wait_until_pred(lang_en, 2000);
-    st_check(strings_language() == STR_LANG_EN, "idioma English seleccionado");
+    st_check(strings_language() == STR_LANG_EN, "English language selected");
 
     send_cmd(IDC_BTN_LANG_ES);
     wait_until_pred(lang_es, 2000);
-    st_check(strings_language() == STR_LANG_ES, "idioma Espanol seleccionado");
+    st_check(strings_language() == STR_LANG_ES, "Spanish language selected");
 
     /* Back to Library: the central block reappears. */
     send_cmd(IDC_BTN_MODE_LIBRARY);
     wait_until_pred(active_mode_is_0, 2000);
-    st_check(g_active_mode == 0, "modo Biblioteca restaurado");
+    st_check(g_active_mode == 0, "Library mode restored");
     st_check((GetWindowLongPtrW((*g_test->controls).groupLib, GWL_STYLE) & WS_VISIBLE) != 0,
-             "grupo Biblioteca visible en modo Biblioteca");
+             "Library group visible in Library mode");
     st_check((GetWindowLongPtrW((*g_test->controls).list, GWL_STYLE) & WS_VISIBLE) != 0,
-             "lista visible en modo Biblioteca");
+             "list visible in Library mode");
+
+    /* Back from Settings: the Library controls that the slide did not show
+     * again must be visible once it ends. */
+    wait_until_pred(slide_done, 2000);
+    st_check(ctl_visible((*g_test->controls).btnOpen),
+             "btnOpen visible after returning from Settings");
+    st_check(ctl_visible((*g_test->controls).groupInfo),
+             "groupInfo visible after returning from Settings");
+    st_check(ctl_visible((*g_test->controls).btnSpeed),
+             "btnSpeed visible after returning from Settings");
 }
 
 /* Defensive branches: out-of-range indexes must not move state, and the
@@ -374,7 +399,7 @@ static void st_phase_library_crud(void)
              "first track selected and opened after CRUD");
 }
 
-/* Phase 1d - "Anterior" (previous) from the first row at the start of the song:
+/* Phase 1d - "Previous" from the first row at the start of the song:
  * position <= 3 s means previous track, which from the first row wraps to the
  * last one (transport_previous_index returns count-1). This branch is never
  * reached: the selftest only tried "previous" from a non-zero row, and
@@ -575,7 +600,7 @@ static void st_phase_transport(void)
 
 /* Phase 3 - seek, speed, loop: a click at 3/4 of the bar seeks into
  * 55..80% and playback continues from there; the speed toggle switches
- * 1.0x <-> Final Lap and back with a matching caption; "Anterior" restarts a
+ * 1.0x <-> Final Lap and back with a matching caption; "Previous" restarts a
  * song that is more than 3 s in; the loop checkbox (emulating a real click
  * on the BS_AUTOCHECKBOX) flips the engine flag and restores it. */
 static void st_phase_seek_speed(void)
@@ -672,12 +697,12 @@ static void st_phase_seek_speed(void)
                  "speed state reports 1.0x again");
     }
 
-    /* Anterior far into the song (>3 s, we are at ~75%): restarts the
+    /* Previous far into the song (>3 s, we are at ~75%): restarts the
      * current track instead of changing it. */
     {
         int rowBefore = (*g_test->selected);
         send_cmd(IDC_BTN_PREVIOUS);
-        /* Wait until Anterior restarts the current track (bounded). */
+        /* Wait until Previous restarts the current track (bounded). */
         {
             DWORD tstart = GetTickCount();
             int restarted = 0;
@@ -743,7 +768,7 @@ static void st_phase_seek_speed(void)
 }
 
 /* Phase 4 - track switch while playing: switching tracks stops playback,
- * Siguiente/Anterior wrap around and keep playing, and pause freezes it. */
+ * Next/Previous wrap around and keep playing, and pause freezes it. */
 static void st_phase_pair(void)
 {
     /* Track switch while playing: playback must stop cleanly. */
@@ -754,12 +779,12 @@ static void st_phase_pair(void)
     st_check((*g_test->selected) == 1, "second track selected");
     st_log_handles("row 2 opened (stopped)");
 
-    /* Start playing the second track so Siguiente/Anterior can be tested
+    /* Start playing the second track so Next/Previous can be tested
      * while playing. */
     send_cmd(IDC_BTN_PLAY);
     st_check(wait_until_for_test(PLAYER_PLAYING, 4000), "second track plays");
 
-    /* Siguiente: from the last row it wraps to the first one and keeps
+    /* Next: from the last row it wraps to the first one and keeps
      * playing, because the user was listening. */
     {
         /* Guarded: a bare --selftest without files leaves the library
@@ -772,7 +797,7 @@ static void st_phase_pair(void)
         st_log_handles("after next (playing)");
     }
 
-    /* Anterior with the song just opened (position ~0) goes back to the
+    /* Previous with the song just opened (position ~0) goes back to the
      * previous track - wrapping to the last row - and keeps playing. */
     {
         int expect = transport_previous_index(*g_test->selected, *g_test->row_count);
@@ -791,7 +816,7 @@ static void st_phase_pair(void)
     st_log_handles("after pause (row reopened)");
 }
 /* Phase 4b - language: choosing English from the menu relabels the window
- * and the state text follows, then Español restores the original labels.
+ * and the state text follows, then Spanish restores the original labels.
  * The labels are read back from the controls themselves, so a missed control
  * shows up as a failure rather than going unnoticed. */
 static void st_phase_language(void)
@@ -820,20 +845,45 @@ static void st_phase_language(void)
     GetWindowTextW((*g_test->controls).groupLib, cap, 64);
     st_check(wcscmp(cap, L"Library") == 0, "English relabels the library group");
     st_check(strings_language() == STR_LANG_EN, "English is the active language");
+    /* Settings panel labels must also follow the language change. */
+    GetWindowTextW((*g_test->controls).capLang, cap, 64);
+    st_check(wcscmp(cap, L"Language") == 0, "English relabels Language");
+    GetWindowTextW((*g_test->controls).capTheme, cap, 64);
+    st_check(wcscmp(cap, L"Theme") == 0, "English relabels Theme");
+    GetWindowTextW((*g_test->controls).capPalette, cap, 64);
+    st_check(wcscmp(cap, L"Palette") == 0, "English relabels Palette");
+    GetWindowTextW((*g_test->controls).btnThemeSystem, cap, 64);
+    st_check(wcscmp(cap, L"System") == 0, "English relabels Theme System");
+    GetWindowTextW((*g_test->controls).btnThemeLight, cap, 64);
+    st_check(wcscmp(cap, L"Light") == 0, "English relabels Theme Light");
+    GetWindowTextW((*g_test->controls).btnThemeDark, cap, 64);
+    st_check(wcscmp(cap, L"Dark") == 0, "English relabels Theme Dark");
+    GetWindowTextW((*g_test->controls).btnLangEn, cap, 64);
+    st_check(wcscmp(cap, L"English") == 0, "English relabels English button");
+    GetWindowTextW((*g_test->controls).btnLangEs, cap, 64);
+    st_check(wcscmp(cap, L"Español") == 0, "Spanish button keeps its Spanish label");
+    /* A system message shown before the language change must be re-translated. */
+    set_system_message_key(STR_TRACK_OPENED, NULL);
+    GetWindowTextW((*g_test->controls).valSystem, cap, 64);
+    st_check(wcsstr(cap, L"Archivo abierto") != NULL, "system message in Spanish before language change");
+    send_cmd(IDC_BTN_LANG_EN);
+    wait_until_pred(lang_en, 2000);
+    GetWindowTextW((*g_test->controls).valSystem, cap, 64);
+    st_check(wcsstr(cap, L"File opened") != NULL, "system message changes to English when language changes");
 
     send_cmd(IDC_BTN_LANG_ES);
     wait_until_pred(lang_es, 2000);
     GetWindowTextW((*g_test->controls).btnPrevious, cap, 64);
-    st_check(wcscmp(cap, L"Anterior") == 0, "Español relabels Previous");
+    st_check(wcscmp(cap, L"Anterior") == 0, "Spanish relabels Previous");
     GetWindowTextW((*g_test->controls).groupLib, cap, 64);
-    st_check(wcscmp(cap, L"Biblioteca") == 0, "Español relabels the library group");
-    st_check(strings_language() == STR_LANG_ES, "Español is the active language");
+    st_check(wcscmp(cap, L"Biblioteca") == 0, "Spanish relabels the library group");
+    st_check(strings_language() == STR_LANG_ES, "Spanish is the active language");
     /* The loop column must follow the language too, not keep the old word. */
     if (*g_test->row_count >= 1 && g_test->library) {
         wchar_t cell[32] = L"";
         ListView_GetItemText((*g_test->controls).list, 0, 4, cell, 32);
         st_check(wcscmp(cell, g_test->library->rows[0].loop ? L"Sí" : L"No") == 0,
-                 "loop column shows Sí after switching to Español");
+                 "loop column shows Sí after switching to Spanish");
         send_cmd(IDC_BTN_LANG_EN);
         wait_until_pred(lang_en, 2000);
         ListView_GetItemText((*g_test->controls).list, 0, 4, cell, 32);
@@ -844,7 +894,7 @@ static void st_phase_language(void)
     }
 
     /* Leave the session in the language it started in, then return to
-     * Biblioteca mode so the language buttons are hidden again. */
+     * Library mode so the language buttons are hidden again. */
     if (before == STR_LANG_EN)
         send_cmd(IDC_BTN_LANG_EN);
     else
@@ -863,7 +913,7 @@ static void st_phase_language(void)
 
 /* Phase 5 - removal: removing the selected row must select the replacement
  * exactly once and reopen it; removing the last row must clear the selection
- * and close the player. Both use the same WM_COMMAND as the Quitar button. */
+ * and close the player. Both use the same WM_COMMAND as the Remove button. */
 static void st_phase_remove(void)
 {
     int before = (*g_test->row_count);
@@ -896,7 +946,7 @@ static void st_phase_remove(void)
              "the replacement row still owns its name");
 }
 
-/* Phase 6 - "Limpiar" (clear): empties the library and disables the transport
+/* Phase 6 - "Clear": empties the library and disables the transport
  * until a track is selected. Exercises remove_all() and library_clear(), which
  * earlier phases never call. */
 static void st_phase_clear(void)
@@ -1084,7 +1134,7 @@ static void st_phase_paint(void)
         px = GetPixel(mem, (box.left + box.right) / 2, (box.top + box.bottom) / 2);
         st_check(px == palette_accent(&g_palette, dark),
                  "active mode button fills with the accent colour");
-        /* Same button while Ajustes is the active mode: it is inactive now. */
+        /* Same button while Settings is the active mode: it is inactive now. */
         g_active_mode = 2;
         SendMessageW(g_test->window, WM_DRAWITEM, 0, (LPARAM)&dis);
         px = GetPixel(mem, (box.left + box.right) / 2, (box.top + box.bottom) / 2);
@@ -1115,13 +1165,13 @@ static void st_transport_round(void)
 
         send_cmd(IDC_BTN_PLAY); /* resume (round starts paused/stopped) */
         wait_until_for_test(PLAYER_PLAYING, 4000);
-        /* Jump into the last quarter so the >3 s rule of "Anterior" makes it
+        /* Jump into the last quarter so the >3 s rule of "Previous" makes it
          * rewind the current track instead of changing row. */
         GetClientRect((*g_test->controls).progress, &rc);
         x = (rc.right - rc.left) * 3 / 4;
         SendMessageW((*g_test->controls).progress, WM_LBUTTONDOWN, 0, MAKELPARAM(x, 8));
         SendMessageW((*g_test->controls).progress, WM_LBUTTONUP, 0, MAKELPARAM(x, 8));
-        /* Wait until the seek lands past the 3 s threshold so "Anterior"
+        /* Wait until the seek lands past the 3 s threshold so "Previous"
          * restarts instead of switching row (bounded). */
         {
             DWORD tstart = GetTickCount();
@@ -1134,7 +1184,7 @@ static void st_transport_round(void)
             st_check(far_in, "seek lands past the 3 s threshold");
         }
         send_cmd(IDC_BTN_PREVIOUS);
-        /* Wait until Anterior restarts the current track (bounded). */
+        /* Wait until Previous restarts the current track (bounded). */
         {
             DWORD tstart = GetTickCount();
             int restarted = 0;
@@ -1146,7 +1196,7 @@ static void st_transport_round(void)
                 }
                 wait_pump(10);
             }
-            st_check(restarted, "Anterior restarts the current track");
+            st_check(restarted, "Previous restarts the current track");
         }
         send_cmd(IDC_BTN_PLAY); /* pause */
         wait_until_for_test(PLAYER_PAUSED, 2000);

@@ -92,7 +92,7 @@ $playerLink = @(
     '/link', 'user32.lib', 'gdi32.lib', 'shell32.lib', 'winmm.lib', 'comctl32.lib',
     'comdlg32.lib', 'psapi.lib', 'uxtheme.lib', 'advapi32.lib'
 )
-$testLink = @('/link', 'winmm.lib', 'psapi.lib')
+$testLink = @('/link', 'winmm.lib', 'psapi.lib', 'user32.lib')
 $wav = Join-Path $core 'src\wav_writer.c'
 $rcSrc = Join-Path $root 'src\brloop.rc'
 $rcOut = Join-Path $build 'brloop.res'

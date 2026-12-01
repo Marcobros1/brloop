@@ -17,11 +17,11 @@ extern HFONT g_font;                /* shared UI font for all controls */
 extern int g_font_loaded;
 extern HBRUSH g_brushFace;          /* panel background (group boxes, labels) */
 extern HBRUSH g_brushBg;            /* client area background */
-extern HBRUSH g_brushBorde;         /* control borders */
+extern HBRUSH g_brushBorder;        /* control borders */
 extern ThemeChoice g_theme_choice;  /* saved theme choice */
 extern int g_ui_theme_dark;         /* 1 = dark theme in force */
 extern Palette g_palette;           /* active catalogue palette (main.c) */
-extern int g_active_mode;           /* 0 = Biblioteca, 2 = Ajustes */
+extern int g_active_mode;           /* 0 = Library, 2 = Settings */
 extern LibraryState g_library;
 extern PlayerSnapshot g_player_snapshot;
 extern uint32_t g_last_reported_error;
@@ -50,11 +50,29 @@ void move_ctl(HWND h, int x, int y, int w, int hh);
 void set_status(const wchar_t *text);
 void ctl_show(HWND h, int show);
 
+/* Status message that can be re-translated when the language changes.
+ * set_status_key() stores the key (+ optional argument) and shows the text.
+ * refresh_status_text() re-translates the stored key with the current
+ * language and redraws the bar, so a message shown before a language
+ * switch follows the new language at once. */
+extern StrKey g_last_status_key;
+void set_status_key(StrKey key, const wchar_t *arg);
+void refresh_status_text(void);
+
+/* Same for the short system message next to the state text. */
+extern StrKey g_last_system_key;
+void set_system_message_key(StrKey key, const wchar_t *arg);
+void refresh_system_message(void);
+
 /* Declared in main.c, used by other modules. */
 int narrow_path(const wchar_t *w, char *out, size_t outlen);
 const wchar_t *file_name_of(const wchar_t *path);
 void set_system_message(const wchar_t *text);
 void format_time(wchar_t *out, size_t n, double sec);
 void apply_speed(uint32_t ppm);
+
+/* 1 while the mode-change slide (Q-170) is moving the panels, 0 when it has
+ * ended. Lets the self-test wait for the final layout. */
+int mode_slide_running(void);
 
 #endif /* UI_STATE_H */
