@@ -447,7 +447,7 @@ static void create_controls(HWND parent)
 
     g_controls.progress = make_ctl(parent, 0, PROGRESS_CLASS_NAME, L"",
                               0, IDC_PROGRESS, 0, 0, 0, 0);
-    g_controls.valState = make_ctl(parent, 0, L"STATIC", L"Estado: Detenido",
+    g_controls.valState = make_ctl(parent, 0, L"STATIC", tr(STR_STATE_STOPPED),
                               SS_RIGHT, IDC_VAL_STATE, 0, 0, 0, 0);
     /* Short system message to the right of state. */
     g_controls.valSystem = make_ctl(parent, 0, L"STATIC", L"",
@@ -542,21 +542,21 @@ static void on_command(int id)
         TransportPlayAction action = transport_play_action(st);
         if (action == TRANSPORT_PLAY_RESUME) {
             player_play(g_player);
-            set_status(tr(STR_RESUMING));
+            set_status_key(STR_RESUMING, NULL);
         } else if (action == TRANSPORT_PLAY_RESTART) {
             player_seek(g_player, 0);
             if (player_play(g_player) == 0)
-                set_status(tr(STR_PLAYING_FROM_START));
+                set_status_key(STR_PLAYING_FROM_START, NULL);
             else
-                set_status(tr(STR_PLAY_NO_AUDIO));
+                set_status_key(STR_PLAY_NO_AUDIO, NULL);
         } else if (action == TRANSPORT_PLAY_PAUSE) {
             player_pause(g_player);
-            set_status(tr(STR_PAUSED));
+            set_status_key(STR_PAUSED, NULL);
         } else {
             if (player_play(g_player) == 0)
-                set_status(tr(STR_PLAYING));
+                set_status_key(STR_PLAYING, NULL);
             else
-                set_status(tr(STR_PLAY_NO_FILE));
+                set_status_key(STR_PLAY_NO_FILE, NULL);
         }
         break;
     }
@@ -570,10 +570,10 @@ static void on_command(int id)
             && prev >= 0 && prev != g_library.selected_index) {
             int wasPlaying = s.state == PLAYER_PLAYING;
             change_track(prev, wasPlaying);
-            set_status(tr(STR_PREVIOUS_TRACK));
+            set_status_key(STR_PREVIOUS_TRACK, NULL);
         } else {
             player_seek(g_player, 0);
-            set_status(tr(STR_BACK_TO_START));
+            set_status_key(STR_BACK_TO_START, NULL);
         }
         break;
     }
@@ -586,7 +586,7 @@ static void on_command(int id)
         /* Keep playing across the change if the user was listening. */
         wasPlaying = player_get_state(g_player).state == PLAYER_PLAYING;
         change_track(next, wasPlaying);
-        set_status(tr(STR_NEXT_TRACK));
+        set_status_key(STR_NEXT_TRACK, NULL);
         break;
     }
     case IDC_CHECK_LOOP:
@@ -648,6 +648,45 @@ static void relabel_controls(void)
     SetWindowTextW(g_controls.btnOpen, tr(STR_BUTTON_OPEN));
     SetWindowTextW(g_controls.btnRemove, tr(STR_BUTTON_REMOVE));
     SetWindowTextW(g_controls.btnClear, tr(STR_BUTTON_CLEAR));
+    /* Settings panel labels follow the language change. */
+    SetWindowTextW(g_controls.capLang, tr(STR_SETTINGS_LANGUAGE));
+    SetWindowTextW(g_controls.capTheme, tr(STR_SETTINGS_THEME));
+    SetWindowTextW(g_controls.capPalette, tr(STR_SETTINGS_PALETTE));
+    SetWindowTextW(g_controls.btnLangEn, tr(STR_MENU_ENGLISH));
+    SetWindowTextW(g_controls.btnLangEs, tr(STR_MENU_SPANISH));
+    SetWindowTextW(g_controls.btnThemeSystem, tr(STR_MENU_THEME_SYSTEM));
+    SetWindowTextW(g_controls.btnThemeLight, tr(STR_MENU_THEME_LIGHT));
+    SetWindowTextW(g_controls.btnThemeDark, tr(STR_MENU_THEME_DARK));
+    /* Palette catalogue list: only "Wii Blanco" has an English name, so the
+     * list is rebuilt to show the current language. The initial selection
+     * (Wii Blanco / Wii White) is kept. */
+    SendMessageW(g_controls.lstPalette, LB_RESETCONTENT, 0, 0);
+        {
+        const wchar_t *const names[] = {
+            tr(STR_PALETTE_WII_WHITE),
+            L"Animal Crossing",
+            L"GameCube Indigo",
+            L"GameCube Jet Black",
+            L"GameCube Spice",
+            L"Mario Kart Double Dash",
+            L"Mario Kart Wii",
+            L"Metroid Prime",
+            L"Metroid Prime 2",
+            L"Metroid Prime 3",
+            L"New Super Mario Bros. Wii",
+            L"Wii Fit",
+            L"Wii Sports",
+            L"Wii Sports Resort",
+            L"Zelda Skyward Sword",
+            L"Zelda Twilight Princess",
+            L"Zelda Wind Waker"
+        };
+        size_t k;
+        for (k = 0; k < sizeof names / sizeof names[0]; k++)
+            SendMessageW(g_controls.lstPalette, LB_ADDSTRING, 0,
+                         (LPARAM)names[k]);
+        SendMessageW(g_controls.lstPalette, LB_SETCURSEL, 0, 0);
+    }
     SetWindowTextW(g_controls.groupInfo, tr(STR_FILE_INFO_GROUP));
     SetWindowTextW(g_controls.capName, tr(STR_CAP_NAME));
     SetWindowTextW(g_controls.capCh, tr(STR_CAP_CHANNELS));
@@ -771,7 +810,7 @@ static void set_theme(ThemeChoice choice)
 {
     g_theme_choice = choice;
     if (!g_selftest_mode && settings_save_theme(choice) != 0)
-        set_status(tr(STR_SETTINGS_SAVE_FAILED));
+        set_status_key(STR_SETTINGS_SAVE_FAILED, NULL);
     apply_theme();
 }
 
@@ -796,7 +835,7 @@ static void on_palette_changed(void)
         return;
     if (palette_load(name, "Claro", &g_palette)) {
         if (!g_selftest_mode && settings_save_palette(wname) != 0)
-            set_status(tr(STR_SETTINGS_SAVE_FAILED));
+            set_status_key(STR_SETTINGS_SAVE_FAILED, NULL);
         apply_theme();
     }
 }
@@ -1209,9 +1248,13 @@ static void set_language(StrLanguage lang)
     /* A scripted self-test changes the language only for its own session;
      * it must never overwrite the user's saved preference. */
     if (!g_selftest_mode && settings_save_language(lang) != 0)
-        set_status(tr(STR_SETTINGS_SAVE_FAILED));
+        set_status_key(STR_SETTINGS_SAVE_FAILED, NULL);
     relabel_controls();
     update_ui();
+    /* A status message shown before the language switch must follow the new
+     * language at once. */
+    refresh_status_text();
+    refresh_system_message();
 }
 
 /* Returns a rect centred inside `rc`, scaled to 96 %. Used to paint the
@@ -1728,7 +1771,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
     /* Written last: opening the first track on the command line overwrites the
      * status bar, so the notice about a bad settings file goes after it. */
     if (g_settings_status == SETTINGS_INVALID)
-        set_status(tr(STR_SETTINGS_INVALID));
+        set_status_key(STR_SETTINGS_INVALID, NULL);
     if (!g_font_loaded)
         set_status(tr(STR_FONT_MISSING));
 

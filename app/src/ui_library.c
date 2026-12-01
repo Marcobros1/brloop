@@ -9,6 +9,7 @@
 #include <wchar.h>
 
 #include "ui_layout.h"
+#include "ui_state.h"
 #include "strings.h"
 #include "transport.h"
 
@@ -126,8 +127,8 @@ void select_track(int idx)
 
     if (!narrow_path(row->path, narrow, sizeof narrow)) {
         clear_info_panel();
-        set_status(tr(STR_PATH_NOT_ANSI));
-        set_system_message(tr(STR_PATH_NOT_ANSI));
+        set_status_key(STR_PATH_NOT_ANSI, NULL);
+        set_system_message_key(STR_PATH_NOT_ANSI, NULL);
         return;
     }
     err[0] = '\0';
@@ -155,9 +156,9 @@ void select_track(int idx)
     g_last_reported_error = 0;
     g_decode_reported = 0;
     swprintf(msg, 1400, tr(STR_TRACK_OPENED), row->name);
-    set_status(msg);
+    set_status_key(STR_TRACK_OPENED, row->name);
     swprintf(msg, 1400, tr(STR_SYS_OPENED), row->name);
-    set_system_message(msg);
+    set_system_message_key(STR_SYS_OPENED, row->name);
 }
 
 /* Validate a file with a full brstm_open and append it to the library.

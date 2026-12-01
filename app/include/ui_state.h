@@ -50,6 +50,20 @@ void move_ctl(HWND h, int x, int y, int w, int hh);
 void set_status(const wchar_t *text);
 void ctl_show(HWND h, int show);
 
+/* Status message that can be re-translated when the language changes.
+ * set_status_key() stores the key (+ optional argument) and shows the text.
+ * refresh_status_text() re-translates the stored key with the current
+ * language and redraws the bar, so a message shown before a language
+ * switch follows the new language at once. */
+extern StrKey g_last_status_key;
+void set_status_key(StrKey key, const wchar_t *arg);
+void refresh_status_text(void);
+
+/* Same for the short system message next to the state text. */
+extern StrKey g_last_system_key;
+void set_system_message_key(StrKey key, const wchar_t *arg);
+void refresh_system_message(void);
+
 /* Declared in main.c, used by other modules. */
 int narrow_path(const wchar_t *w, char *out, size_t outlen);
 const wchar_t *file_name_of(const wchar_t *path);

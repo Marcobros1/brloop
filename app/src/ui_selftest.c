@@ -845,6 +845,31 @@ static void st_phase_language(void)
     GetWindowTextW((*g_test->controls).groupLib, cap, 64);
     st_check(wcscmp(cap, L"Library") == 0, "English relabels the library group");
     st_check(strings_language() == STR_LANG_EN, "English is the active language");
+    /* Settings panel labels must also follow the language change. */
+    GetWindowTextW((*g_test->controls).capLang, cap, 64);
+    st_check(wcscmp(cap, L"Language") == 0, "English relabels Language");
+    GetWindowTextW((*g_test->controls).capTheme, cap, 64);
+    st_check(wcscmp(cap, L"Theme") == 0, "English relabels Theme");
+    GetWindowTextW((*g_test->controls).capPalette, cap, 64);
+    st_check(wcscmp(cap, L"Palette") == 0, "English relabels Palette");
+    GetWindowTextW((*g_test->controls).btnThemeSystem, cap, 64);
+    st_check(wcscmp(cap, L"System") == 0, "English relabels Theme System");
+    GetWindowTextW((*g_test->controls).btnThemeLight, cap, 64);
+    st_check(wcscmp(cap, L"Light") == 0, "English relabels Theme Light");
+    GetWindowTextW((*g_test->controls).btnThemeDark, cap, 64);
+    st_check(wcscmp(cap, L"Dark") == 0, "English relabels Theme Dark");
+    GetWindowTextW((*g_test->controls).btnLangEn, cap, 64);
+    st_check(wcscmp(cap, L"English") == 0, "English relabels English button");
+    GetWindowTextW((*g_test->controls).btnLangEs, cap, 64);
+    st_check(wcscmp(cap, L"Español") == 0, "Spanish button keeps its Spanish label");
+    /* A system message shown before the language change must be re-translated. */
+    set_system_message_key(STR_TRACK_OPENED, NULL);
+    GetWindowTextW((*g_test->controls).valSystem, cap, 64);
+    st_check(wcsstr(cap, L"Archivo abierto") != NULL, "system message in Spanish before language change");
+    send_cmd(IDC_BTN_LANG_EN);
+    wait_until_pred(lang_en, 2000);
+    GetWindowTextW((*g_test->controls).valSystem, cap, 64);
+    st_check(wcsstr(cap, L"File opened") != NULL, "system message changes to English when language changes");
 
     send_cmd(IDC_BTN_LANG_ES);
     wait_until_pred(lang_es, 2000);
