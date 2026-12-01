@@ -9,22 +9,23 @@
 extern "C" {
 #endif
 
-/* Procesa los mensajes de Win32 durante `ms` ms (en lugar de dormir) para
- * que la UI bajo prueba siga recibiendo callbacks mientras espera.
- * No depende de audio ni de una ventana real: solo de la cola de mensajes. */
+/* Processes the Win32 messages for `ms` ms (instead of sleeping) so the UI
+ * under test keeps receiving callbacks while it waits.
+ * Depends on neither audio nor a real window: only on the message queue. */
 void wait_pump(DWORD ms);
 
-/* Espera hasta que `cond` devuelva verdadero o expire `timeout_ms`.
- * Devuelve el valor final de `cond`: 1 si se cumplió, 0 si hubo timeout
- * (una falla, nunca un cuelgue). Es la función que se prueba con mocks. */
+/* Waits until `cond` returns true or `timeout_ms` expires.
+ * Returns the final value of `cond`: 1 if it was met, 0 on timeout
+ * (a failure, never a hang). This is the function exercised with mocks. */
 int wait_until_pred(int (*cond)(void), DWORD timeout_ms);
 
-/* Asigna el jugador cuyas lecturas de estado usa wait_until_for_test.
- * Permite inyectar un jugador de prueba (o NULL) sin depender del selftest. */
+/* Sets the player that wait_until_for_test reads the playback state from.
+ * Lets a test player (or NULL) be injected without depending on the
+ * selftest. */
 void wait_set_player(Player *player);
 
-/* Espera hasta que el jugador alcance el estado `want` o expire el timeout.
- * Devuelve 1 si lo alcanzó, 0 si no. */
+/* Waits until the player reaches the state `want` or the timeout expires.
+ * Returns 1 if it reached it, 0 if not. */
 int wait_until_for_test(PlayerState want, DWORD timeout_ms);
 
 #ifdef __cplusplus

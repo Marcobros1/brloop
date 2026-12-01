@@ -5,10 +5,14 @@ app/src/audio_out.c
 app/src/cli_options.c
 app/src/library.c
 app/src/transport.c
+app/src/button_style.c
 app/src/resampler.c
 app/src/strings.c
 app/src/settings.c
 app/src/wait.c
+app/src/anim.c
+app/src/panel_slide.c
+app/src/ui_panels.c
 app/src/ui_selftest.c
 app/src/icons.c
 app/src/main.c

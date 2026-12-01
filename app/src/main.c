@@ -35,14 +35,21 @@
 #include "settings.h"
 #include "icons.h"
 
+#include "button_style.h"
+
 #include "ui_state.h"
 #include "ui_layout.h"
 #include "ui_library.h"
 #include "ui_dialogs.h"
+#include "panel_slide.h"
+#include "ui_panels.h"
+#include "anim.h"
 
 /* Forward declarations: functions defined in other modules that main.c calls.
  * ui_state.h externs the shared globals; these are the helpers main.c needs. */
 void set_active_mode(int mode);
+void start_mode_slide(int mode);
+static void set_active_mode_visibility(int mode);
 
 /* ------------------------------------------------------------- app state --
  * All file-scope globals moved to ui_state.c / ui_state.h. main.c keeps only
@@ -174,7 +181,7 @@ static LRESULT CALLBACK progress_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         w = rc.right - rc.left;
         h = rc.bottom - rc.top;
         FillRect(dc, &rc, g_brushBg);
-        FrameRect(dc, &rc, g_brushBorde);
+        FrameRect(dc, &rc, g_brushBorder);
         if (g_progress_total > 0 && w > 2 && h > 2) {
             int span = w - 2;
             int loop_x = -1;
@@ -280,7 +287,7 @@ static void create_controls(HWND parent)
     InitCommonControlsEx(&icc);
 
     g_controls.groupLib = make_ctl(parent, 0, L"BUTTON", tr(STR_LIBRARY_GROUP),
-                              BS_GROUPBOX, 0, 0, 0, 0, 0);
+                              BS_GROUPBOX, IDC_GROUP_LIB, 0, 0, 0, 0);
     g_controls.btnOpen = make_ctl(parent, 0, L"BUTTON", tr(STR_BUTTON_OPEN),
                              BS_OWNERDRAW, IDC_BTN_OPEN, 0, 0, 0, 0);
     g_controls.btnRemove = make_ctl(parent, 0, L"BUTTON", tr(STR_BUTTON_REMOVE),
@@ -295,9 +302,9 @@ static void create_controls(HWND parent)
     /* Drop the Windows visual theme so the palette colours apply to the rows.
      * The header keeps the Windows style. */
     SetWindowTheme(g_controls.list, L"", L"");
-    ListView_SetBkColor(g_controls.list, UI_C_SUPERFICIE);
-    ListView_SetTextBkColor(g_controls.list, UI_C_SUPERFICIE);
-    ListView_SetTextColor(g_controls.list, UI_C_PRIMARIO);
+    ListView_SetBkColor(g_controls.list, UI_C_SURFACE);
+    ListView_SetTextBkColor(g_controls.list, UI_C_SURFACE);
+    ListView_SetTextColor(g_controls.list, UI_C_PRIMARY);
 
     memset(&col, 0, sizeof col);
     col.mask = LVCF_FMT | LVCF_WIDTH | LVCF_TEXT;
@@ -316,7 +323,7 @@ static void create_controls(HWND parent)
 
     g_controls.groupInfo = make_ctl(parent, 0, L"BUTTON",
                                tr(STR_FILE_INFO_GROUP), BS_GROUPBOX,
-                               0, 0, 0, 0, 0);
+                               IDC_GROUP_INFO, 0, 0, 0, 0);
     g_controls.capName = make_ctl(parent, 0, L"STATIC", tr(STR_CAP_NAME), 0,
                              IDC_CAP_NAME, 0, 0, 0, 0);
     g_controls.capCh = make_ctl(parent, 0, L"STATIC", tr(STR_CAP_CHANNELS), 0,
@@ -358,8 +365,8 @@ static void create_controls(HWND parent)
     g_controls.groupPlay = make_ctl(parent, 0, L"BUTTON", tr(STR_PLAY_GROUP),
                                BS_GROUPBOX, 0, 0, 0, 0, 0);
     /* Transport like an MP3 player: play doubles as pause (its caption says
-     * what the next click does), "Anterior" goes back (or restarts a song
-     * that is more than 3 s in), "Siguiente" moves on to the next library
+     * what the next click does), "Previous" goes back (or restarts a song
+     * that is more than 3 s in), "Next" moves on to the next library
      * row. There is deliberately no separate stop button. */
     /* Owner-drawn: the glyph comes from icons.c and the caption stays as the
      * accessible name, so screen readers and the tooltip still get the word. */
@@ -382,11 +389,11 @@ static void create_controls(HWND parent)
      * Created here, positioned by layout(); shown only in Settings mode.
      */
     g_controls.capLang = make_ctl(parent, 0, L"STATIC", tr(STR_SETTINGS_LANGUAGE),
-                               0, 0, 0, 0, 0, 0);
+                               0, IDC_CAP_LANG, 0, 0, 0, 0);
     g_controls.capTheme = make_ctl(parent, 0, L"STATIC", tr(STR_SETTINGS_THEME),
-                                0, 0, 0, 0, 0, 0);
+                                0, IDC_CAP_THEME, 0, 0, 0, 0);
     g_controls.capPalette = make_ctl(parent, 0, L"STATIC", tr(STR_SETTINGS_PALETTE),
-                                  0, 0, 0, 0, 0, 0);
+                                  0, IDC_CAP_PALETTE, 0, 0, 0, 0);
     g_controls.btnLangEn = make_ctl(parent, 0, L"BUTTON", tr(STR_MENU_ENGLISH),
                                  BS_OWNERDRAW, IDC_BTN_LANG_EN, 0, 0, 0, 0);
     g_controls.btnLangEs = make_ctl(parent, 0, L"BUTTON", tr(STR_MENU_SPANISH),
@@ -440,7 +447,7 @@ static void create_controls(HWND parent)
 
     g_controls.progress = make_ctl(parent, 0, PROGRESS_CLASS_NAME, L"",
                               0, IDC_PROGRESS, 0, 0, 0, 0);
-    g_controls.valState = make_ctl(parent, 0, L"STATIC", L"Estado: Detenido",
+    g_controls.valState = make_ctl(parent, 0, L"STATIC", tr(STR_STATE_STOPPED),
                               SS_RIGHT, IDC_VAL_STATE, 0, 0, 0, 0);
     /* Short system message to the right of state. */
     g_controls.valSystem = make_ctl(parent, 0, L"STATIC", L"",
@@ -453,7 +460,7 @@ static void create_controls(HWND parent)
                                0, 0, 0, 0);
 
     g_controls.groupSpeed = make_ctl(parent, 0, L"BUTTON", tr(STR_SPEED_GROUP),
-                                BS_GROUPBOX, 0, 0, 0, 0, 0);
+                                BS_GROUPBOX, IDC_GROUP_SPEED, 0, 0, 0, 0);
     g_controls.valSpeed = make_ctl(parent, 0, L"STATIC", tr(STR_SPEED_NORMAL), SS_RIGHT,
                               IDC_VAL_SPEED, 0, 0, 0, 0);
     g_controls.valDevRate = make_ctl(parent, 0, L"STATIC", tr(STR_DEVICE_RATE_EMPTY),
@@ -515,10 +522,10 @@ static void on_command(int id)
         set_theme(THEME_DARK);
         break;
     case IDC_BTN_MODE_LIBRARY:
-        set_active_mode(0);
+        start_mode_slide(0);
         break;
     case IDC_BTN_MODE_SETTINGS:
-        set_active_mode(2);
+        start_mode_slide(2);
         break;
     case IDC_BTN_REMOVE:
         if (g_library.selected_index >= 0)
@@ -535,21 +542,21 @@ static void on_command(int id)
         TransportPlayAction action = transport_play_action(st);
         if (action == TRANSPORT_PLAY_RESUME) {
             player_play(g_player);
-            set_status(tr(STR_RESUMING));
+            set_status_key(STR_RESUMING, NULL);
         } else if (action == TRANSPORT_PLAY_RESTART) {
             player_seek(g_player, 0);
             if (player_play(g_player) == 0)
-                set_status(tr(STR_PLAYING_FROM_START));
+                set_status_key(STR_PLAYING_FROM_START, NULL);
             else
-                set_status(tr(STR_PLAY_NO_AUDIO));
+                set_status_key(STR_PLAY_NO_AUDIO, NULL);
         } else if (action == TRANSPORT_PLAY_PAUSE) {
             player_pause(g_player);
-            set_status(tr(STR_PAUSED));
+            set_status_key(STR_PAUSED, NULL);
         } else {
             if (player_play(g_player) == 0)
-                set_status(tr(STR_PLAYING));
+                set_status_key(STR_PLAYING, NULL);
             else
-                set_status(tr(STR_PLAY_NO_FILE));
+                set_status_key(STR_PLAY_NO_FILE, NULL);
         }
         break;
     }
@@ -563,10 +570,10 @@ static void on_command(int id)
             && prev >= 0 && prev != g_library.selected_index) {
             int wasPlaying = s.state == PLAYER_PLAYING;
             change_track(prev, wasPlaying);
-            set_status(tr(STR_PREVIOUS_TRACK));
+            set_status_key(STR_PREVIOUS_TRACK, NULL);
         } else {
             player_seek(g_player, 0);
-            set_status(tr(STR_BACK_TO_START));
+            set_status_key(STR_BACK_TO_START, NULL);
         }
         break;
     }
@@ -579,7 +586,7 @@ static void on_command(int id)
         /* Keep playing across the change if the user was listening. */
         wasPlaying = player_get_state(g_player).state == PLAYER_PLAYING;
         change_track(next, wasPlaying);
-        set_status(tr(STR_NEXT_TRACK));
+        set_status_key(STR_NEXT_TRACK, NULL);
         break;
     }
     case IDC_CHECK_LOOP:
@@ -641,6 +648,45 @@ static void relabel_controls(void)
     SetWindowTextW(g_controls.btnOpen, tr(STR_BUTTON_OPEN));
     SetWindowTextW(g_controls.btnRemove, tr(STR_BUTTON_REMOVE));
     SetWindowTextW(g_controls.btnClear, tr(STR_BUTTON_CLEAR));
+    /* Settings panel labels follow the language change. */
+    SetWindowTextW(g_controls.capLang, tr(STR_SETTINGS_LANGUAGE));
+    SetWindowTextW(g_controls.capTheme, tr(STR_SETTINGS_THEME));
+    SetWindowTextW(g_controls.capPalette, tr(STR_SETTINGS_PALETTE));
+    SetWindowTextW(g_controls.btnLangEn, tr(STR_MENU_ENGLISH));
+    SetWindowTextW(g_controls.btnLangEs, tr(STR_MENU_SPANISH));
+    SetWindowTextW(g_controls.btnThemeSystem, tr(STR_MENU_THEME_SYSTEM));
+    SetWindowTextW(g_controls.btnThemeLight, tr(STR_MENU_THEME_LIGHT));
+    SetWindowTextW(g_controls.btnThemeDark, tr(STR_MENU_THEME_DARK));
+    /* Palette catalogue list: only "Wii Blanco" has an English name, so the
+     * list is rebuilt to show the current language. The initial selection
+     * (Wii Blanco / Wii White) is kept. */
+    SendMessageW(g_controls.lstPalette, LB_RESETCONTENT, 0, 0);
+        {
+        const wchar_t *const names[] = {
+            tr(STR_PALETTE_WII_WHITE),
+            L"Animal Crossing",
+            L"GameCube Indigo",
+            L"GameCube Jet Black",
+            L"GameCube Spice",
+            L"Mario Kart Double Dash",
+            L"Mario Kart Wii",
+            L"Metroid Prime",
+            L"Metroid Prime 2",
+            L"Metroid Prime 3",
+            L"New Super Mario Bros. Wii",
+            L"Wii Fit",
+            L"Wii Sports",
+            L"Wii Sports Resort",
+            L"Zelda Skyward Sword",
+            L"Zelda Twilight Princess",
+            L"Zelda Wind Waker"
+        };
+        size_t k;
+        for (k = 0; k < sizeof names / sizeof names[0]; k++)
+            SendMessageW(g_controls.lstPalette, LB_ADDSTRING, 0,
+                         (LPARAM)names[k]);
+        SendMessageW(g_controls.lstPalette, LB_SETCURSEL, 0, 0);
+    }
     SetWindowTextW(g_controls.groupInfo, tr(STR_FILE_INFO_GROUP));
     SetWindowTextW(g_controls.capName, tr(STR_CAP_NAME));
     SetWindowTextW(g_controls.capCh, tr(STR_CAP_CHANNELS));
@@ -727,29 +773,29 @@ static void unload_ui_font(void)
  * Called at startup and whenever the theme choice or the system mode changes. */
 static void apply_theme(void)
 {
-    HBRUSH oldBg = g_brushBg, oldBorde = g_brushBorde, oldFace = g_brushFace;
+    HBRUSH oldBg = g_brushBg, oldBorder = g_brushBorder, oldFace = g_brushFace;
     HBRUSH oldFill = g_brushProgFill, oldLoop = g_brushProgLoop, oldMarker = g_brushProgMarker;
 
     g_ui_theme_dark = theme_is_dark_for(g_theme_choice);
-    g_brushBg = CreateSolidBrush(UI_C_FONDO);
-    g_brushBorde = CreateSolidBrush(UI_C_BORDE);
-    g_brushFace = CreateSolidBrush(UI_C_SUPERFICIE);
-    g_brushProgFill = CreateSolidBrush(UI_C_ACENTO);
-    g_brushProgLoop = CreateSolidBrush(UI_C_SECUNDARIO);
-    g_brushProgMarker = CreateSolidBrush(UI_C_ACENTO);
+    g_brushBg = CreateSolidBrush(UI_C_BACKGROUND);
+    g_brushBorder = CreateSolidBrush(UI_C_BORDER);
+    g_brushFace = CreateSolidBrush(UI_C_SURFACE);
+    g_brushProgFill = CreateSolidBrush(UI_C_ACCENT);
+    g_brushProgLoop = CreateSolidBrush(UI_C_SECONDARY);
+    g_brushProgMarker = CreateSolidBrush(UI_C_ACCENT);
 
     /* The window class keeps its own background brush, so point it at the new one. */
     if (g_hwnd)
         SetClassLongPtrW(g_hwnd, GCLP_HBRBACKGROUND, (LONG_PTR)g_brushBg);
 
     if (g_controls.list) {
-        ListView_SetBkColor(g_controls.list, UI_C_SUPERFICIE);
-        ListView_SetTextBkColor(g_controls.list, UI_C_SUPERFICIE);
-        ListView_SetTextColor(g_controls.list, UI_C_PRIMARIO);
+        ListView_SetBkColor(g_controls.list, UI_C_SURFACE);
+        ListView_SetTextBkColor(g_controls.list, UI_C_SURFACE);
+        ListView_SetTextColor(g_controls.list, UI_C_PRIMARY);
     }
 
     if (oldBg) DeleteObject(oldBg);
-    if (oldBorde) DeleteObject(oldBorde);
+    if (oldBorder) DeleteObject(oldBorder);
     if (oldFace) DeleteObject(oldFace);
     if (oldFill) DeleteObject(oldFill);
     if (oldLoop) DeleteObject(oldLoop);
@@ -764,7 +810,7 @@ static void set_theme(ThemeChoice choice)
 {
     g_theme_choice = choice;
     if (!g_selftest_mode && settings_save_theme(choice) != 0)
-        set_status(tr(STR_SETTINGS_SAVE_FAILED));
+        set_status_key(STR_SETTINGS_SAVE_FAILED, NULL);
     apply_theme();
 }
 
@@ -789,20 +835,339 @@ static void on_palette_changed(void)
         return;
     if (palette_load(name, "Claro", &g_palette)) {
         if (!g_selftest_mode && settings_save_palette(wname) != 0)
-            set_status(tr(STR_SETTINGS_SAVE_FAILED));
+            set_status_key(STR_SETTINGS_SAVE_FAILED, NULL);
         apply_theme();
     }
 }
 
-/* A2: activates a mode. Only the central block changes; the mode bar and
- * transport controls stay visible. The active mode is marked with color and
- * border when painted (WM_DRAWITEM). */
-void set_active_mode(int mode)
-{
-    if (g_active_mode == mode)
-        return;
-    g_active_mode = mode;
+/* ------------------------------------------------------------------ slide state -- */
 
+/* Slide animation state for Q-170 (mode change panel slide). */
+static Anim g_slide_anim;
+static int g_slide_mode_from;   /* mode that was visible before slide started */
+static int g_slide_mode_to;     /* mode that we're sliding to */
+static int g_slide_active;      /* 1 = slide in progress */
+static int g_slide_panel_width; /* width of the sliding panel (groupLib) */
+static int g_slide_direction;   /* -1 = old leaves left (Library->Settings),
+                                   +1 = old leaves right (Settings->Library) */
+static int g_slide_finishing_library; /* 1 = finish_mode_slide() into Library */
+static int g_slide_hold_band;   /* 1 = parent erase skips the slide band */
+
+/* Panel slide (Q-170), window side. Every control of the outgoing panel
+ * (ui_panels.c, set of g_slide_mode_from) moves with panel_slide_old_offset();
+ * every control of the incoming panel (set of g_slide_mode_to) moves with
+ * panel_slide_new_offset(). Positions are the layout() ones: the incoming
+ * panel's rects are the final layout, and the outgoing panel keeps the rects
+ * it had before the change. No unit test: this depends on the window. */
+
+#define SLIDE_MAX_CTLS 32
+
+/* Rect of every control of a mode, as layout() places it, plus the handle.
+ * Filled once per slide: `from` before the change, `to` after layout(). */
+typedef struct {
+    HWND hwnd;
+    RECT rc;      /* normal position, in client coordinates */
+} SlideCtl;
+
+static SlideCtl g_slide_from[SLIDE_MAX_CTLS];
+static int g_slide_from_n;
+static SlideCtl g_slide_to[SLIDE_MAX_CTLS];
+static int g_slide_to_n;
+
+/* Handle of a control id, looked up through the Controls struct. Only ids that
+ * ui_panels.c lists are needed; any other id maps to NULL. */
+static HWND ctl_by_id(int id)
+{
+    switch (id) {
+    case IDC_BTN_OPEN: return g_controls.btnOpen;
+    case IDC_BTN_REMOVE: return g_controls.btnRemove;
+    case IDC_BTN_CLEAR: return g_controls.btnClear;
+    case IDC_GROUP_LIB: return g_controls.groupLib;
+    case IDC_LIST: return g_controls.list;
+    case IDC_GROUP_INFO: return g_controls.groupInfo;
+    case IDC_VAL_NAME: return g_controls.valName;
+    case IDC_VAL_PATH: return g_controls.valPath;
+    case IDC_CAP_RATE: return g_controls.capRate;
+    case IDC_VAL_RATE: return g_controls.valRate;
+    case IDC_CAP_CH: return g_controls.capCh;
+    case IDC_VAL_CH: return g_controls.valCh;
+    case IDC_CAP_DUR: return g_controls.capDur;
+    case IDC_VAL_DUR: return g_controls.valDur;
+    case IDC_CAP_LOOP: return g_controls.capLoop;
+    case IDC_VAL_LOOP: return g_controls.valLoop;
+    case IDC_GROUP_SPEED: return g_controls.groupSpeed;
+    case IDC_VAL_SPEED: return g_controls.valSpeed;
+    case IDC_VAL_DEVRATE: return g_controls.valDevRate;
+    case IDC_BTN_SPEED: return g_controls.btnSpeed;
+    case IDC_BTN_PAIR: return g_controls.btnPair;
+    case IDC_CAP_VER: return g_controls.capVer;
+    case IDC_CAP_LANG: return g_controls.capLang;
+    case IDC_CAP_THEME: return g_controls.capTheme;
+    case IDC_CAP_PALETTE: return g_controls.capPalette;
+    case IDC_BTN_LANG_EN: return g_controls.btnLangEn;
+    case IDC_BTN_LANG_ES: return g_controls.btnLangEs;
+    case IDC_BTN_THEME_SYSTEM: return g_controls.btnThemeSystem;
+    case IDC_BTN_THEME_LIGHT: return g_controls.btnThemeLight;
+    case IDC_BTN_THEME_DARK: return g_controls.btnThemeDark;
+    case IDC_LST_PALETTE: return g_controls.lstPalette;
+    default: return NULL;
+    }
+}
+
+/* Snapshots the rect of every control of `panel` into `out`. */
+static int slide_snapshot(PanelId panel, SlideCtl *out)
+{
+    int i, n = 0, count = panel_ids_count(panel);
+    for (i = 0; i < count && n < SLIDE_MAX_CTLS; i++) {
+        HWND h = ctl_by_id(panel_ids_get(panel, i));
+        if (!h)
+            continue;
+        out[n].hwnd = h;
+        GetWindowRect(h, &out[n].rc);
+        MapWindowPoints(NULL, g_hwnd, (POINT *)&out[n].rc, 2);
+        n++;
+    }
+    return n;
+}
+
+/* Moves the outgoing controls and the incoming ones according to
+ * g_slide_direction: -1 = old leaves left / new enters from right
+ * (Library -> Settings), +1 = old leaves right / new enters from left
+ * (Settings -> Library). */
+/* Moves the outgoing panel controls and the incoming ones in a single defer
+ * cycle and without repainting (SWP_NOREDRAW): the screen only changes when
+ * slide_present() copies the full frame from memory (Q-170). */
+static void apply_slide_offsets(double progress)
+{
+    int i;
+    int off_old = panel_slide_old_offset(progress, g_slide_panel_width,
+                                         g_slide_direction);
+    int off_new = panel_slide_new_offset(progress, g_slide_panel_width,
+                                         g_slide_direction);
+    UINT fl = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOREDRAW;
+    HDWP d = BeginDeferWindowPos(g_slide_from_n + g_slide_to_n);
+    if (d) {
+        for (i = 0; i < g_slide_from_n; i++) {
+            RECT *r = &g_slide_from[i].rc;
+            d = DeferWindowPos(d, g_slide_from[i].hwnd, NULL,
+                               r->left + off_old, r->top, 0, 0, fl);
+        }
+        for (i = 0; i < g_slide_to_n; i++) {
+            RECT *r = &g_slide_to[i].rc;
+            d = DeferWindowPos(d, g_slide_to[i].hwnd, NULL,
+                               r->left + off_new, r->top, 0, 0, fl);
+        }
+        if (d)
+            EndDeferWindowPos(d);
+    }
+}
+
+/* Panel band of the slide: union of the outgoing and incoming rects, widened
+ * by a panel width (the moving rects reach that far), clipped to the client.
+ * Returns 0 when there is nothing to draw. */
+static int slide_band(RECT *band)
+{
+    RECT u = { 0, 0, 0, 0 }, client;
+    int i, first = 1;
+    for (i = 0; i < g_slide_from_n; i++) {
+        if (first) { u = g_slide_from[i].rc; first = 0; }
+        else UnionRect(&u, &u, &g_slide_from[i].rc);
+    }
+    for (i = 0; i < g_slide_to_n; i++) {
+        if (first) { u = g_slide_to[i].rc; first = 0; }
+        else UnionRect(&u, &u, &g_slide_to[i].rc);
+    }
+    if (first)
+        return 0;
+    u.left -= g_slide_panel_width;
+    u.right += g_slide_panel_width;
+    GetClientRect(g_hwnd, &client);
+    return IntersectRect(band, &u, &client);
+}
+
+/* Double buffer of the slide (Q-170). The parent has no WS_CLIPCHILDREN, so
+ * a normal repaint erases the band and then each child paints on top: the
+ * background shows between the two. Here the background and every visible
+ * child in the band (bottom of the z-order first, through WM_PRINT) go into
+ * a memory bitmap, which is copied to the screen in one BitBlt per frame. */
+static void slide_present(void)
+{
+    RECT band;
+    HDC wdc, mdc;
+    HBITMAP bmp, oldBmp;
+    HWND child;
+    int w, h, pass;
+
+    if (!slide_band(&band))
+        return;
+    w = band.right - band.left;
+    h = band.bottom - band.top;
+    wdc = GetDC(g_hwnd);
+    if (!wdc)
+        return;
+    mdc = CreateCompatibleDC(wdc);
+    bmp = mdc ? CreateCompatibleBitmap(wdc, w, h) : NULL;
+    if (!bmp) {
+        if (mdc) DeleteDC(mdc);
+        ReleaseDC(g_hwnd, wdc);
+        InvalidateRect(g_hwnd, &band, TRUE);
+        return;
+    }
+    oldBmp = (HBITMAP)SelectObject(mdc, bmp);
+    {
+        RECT all = { 0, 0, w, h };
+        FillRect(mdc, &all, g_brushBg);
+    }
+
+    /* Group boxes go first: they sit above their contents in the z-order, and
+     * painting them last would erase the controls drawn inside them. */
+    for (pass = 0; pass < 2; pass++) {
+        child = GetWindow(g_hwnd, GW_CHILD);
+        if (child)
+            child = GetWindow(child, GW_HWNDLAST);
+        for (; child; child = GetWindow(child, GW_HWNDPREV)) {
+            RECT rc, x;
+            int saved;
+            int group = child == g_controls.groupLib || child == g_controls.groupInfo
+                        || child == g_controls.groupSpeed || child == g_controls.groupPlay;
+            if (group != (pass == 0))
+                continue;
+            if (!IsWindowVisible(child) || !GetWindowRect(child, &rc))
+                continue;
+            MapWindowPoints(NULL, g_hwnd, (POINT *)&rc, 2);
+            if (!IntersectRect(&x, &rc, &band))
+                continue;
+            saved = SaveDC(mdc);
+            SetViewportOrgEx(mdc, rc.left - band.left, rc.top - band.top, NULL);
+            IntersectClipRect(mdc, 0, 0, rc.right - rc.left, rc.bottom - rc.top);
+            SendMessageW(child, WM_PRINT, (WPARAM)mdc,
+                         PRF_NONCLIENT | PRF_CLIENT | PRF_ERASEBKGND | PRF_CHILDREN);
+            RestoreDC(mdc, saved);
+        }
+    }
+
+    BitBlt(wdc, band.left, band.top, w, h, mdc, 0, 0, SRCCOPY);
+    SelectObject(mdc, oldBmp);
+    DeleteObject(bmp);
+    DeleteDC(mdc);
+    ReleaseDC(g_hwnd, wdc);
+    /* The band on screen is already the finished frame: drop pending paints
+     * there, or they would erase it again before the children repaint. */
+    RedrawWindow(g_hwnd, &band, NULL, RDW_VALIDATE | RDW_NOERASE | RDW_ALLCHILDREN);
+}
+
+/* The mode buttons sit above the panels, outside the slide's union, so they
+ * are repainted here: their accent colour follows g_active_mode. */
+static void slide_invalidate_mode_buttons(void)
+{
+    HWND btns[2] = { g_controls.btnModeLibrary, g_controls.btnModeSettings };
+    int i;
+    for (i = 0; i < 2; i++) {
+        RECT rc;
+        if (btns[i] && GetWindowRect(btns[i], &rc)) {
+            MapWindowPoints(NULL, g_hwnd, (POINT *)&rc, 2);
+            InvalidateRect(g_hwnd, &rc, FALSE);
+        }
+    }
+}
+
+int mode_slide_running(void)
+{
+    return g_slide_active;
+}
+
+/* Starts the mode change (Q-170). The state changes at once; the animation
+ * only moves the controls for 200 ms, from right to left. */
+void start_mode_slide(int mode_to)
+{
+    RECT rc;
+    if (g_active_mode == mode_to)
+        return;
+
+    g_slide_mode_from = g_active_mode;
+    g_slide_mode_to = mode_to;
+    /* Direction: -1 = old leaves left / new enters from right (Library ->
+     * Settings). +1 = old leaves right / new enters from left
+     * (Settings -> Library). */
+    g_slide_direction = (g_slide_mode_from == 2) ? +1 : -1;
+
+    /* Outgoing panel: where its controls are now. */
+    g_slide_from_n = slide_snapshot(g_active_mode == 0 ? PANEL_LIBRARY : PANEL_SETTINGS,
+                                    g_slide_from);
+    g_slide_panel_width = 400;
+    if (GetClientRect(g_controls.groupLib, &rc) && rc.right - rc.left > 0)
+        g_slide_panel_width = rc.right - rc.left;
+
+    /* State changes at once. Showing the incoming panel and laying it out
+     * puts its controls at their normal positions. */
+    g_active_mode = mode_to;
+    g_slide_hold_band = 1;
+    set_active_mode_visibility(mode_to);
+    layout();
+    g_slide_to_n = slide_snapshot(mode_to == 0 ? PANEL_LIBRARY : PANEL_SETTINGS,
+                                  g_slide_to);
+
+    /* Incoming controls start off to the right, and go on top while moving. */
+    {
+        int i;
+        for (i = 0; i < g_slide_to_n; i++)
+            SetWindowPos(g_slide_to[i].hwnd, HWND_TOP, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW);
+    }
+
+    g_slide_active = 1;
+    anim_start(&g_slide_anim, GetTickCount(), SLIDE_DURATION_MS);
+    SetTimer(g_hwnd, TIMER_SLIDE, 16, NULL);
+    apply_slide_offsets(0.0);
+    slide_present();
+    g_slide_hold_band = 0;
+    slide_invalidate_mode_buttons();
+}
+
+/* Ends the mode change: the outgoing controls are hidden, the incoming ones
+ * are back at their layout position, and the panel area is repainted. */
+static void finish_mode_slide(void)
+{
+    int i;
+    KillTimer(g_hwnd, TIMER_SLIDE);
+    g_slide_active = 0;
+    g_slide_finishing_library = (g_slide_mode_to == 0);
+    g_slide_hold_band = 1;
+
+    for (i = 0; i < g_slide_from_n; i++)
+        ShowWindow(g_slide_from[i].hwnd, SW_HIDE);
+    layout();
+    slide_invalidate_mode_buttons();
+
+    /* The band covers the central panels and where the outgoing controls
+     * ended up, so the last frame also clears their residue. */
+    slide_present();
+    g_slide_hold_band = 0;
+    g_slide_finishing_library = 0;
+}
+
+/* While the slide into Library finishes, the parent (no WS_CLIPCHILDREN)
+ * would erase over the list and the action buttons, flashing the window
+ * colour before they repaint. They paint opaque, so they are left out. */
+static void exclude_opaque_library_controls(HDC hdc)
+{
+    HWND opaque[4] = { g_controls.list, g_controls.btnOpen,
+                       g_controls.btnRemove, g_controls.btnClear };
+    int i;
+    for (i = 0; i < 4; i++) {
+        RECT rc;
+        if (!opaque[i] || !IsWindowVisible(opaque[i])
+            || !GetWindowRect(opaque[i], &rc))
+            continue;
+        MapWindowPoints(NULL, g_hwnd, (POINT *)&rc, 2);
+        ExcludeClipRect(hdc, rc.left, rc.top, rc.right, rc.bottom);
+    }
+}
+
+/* Shows the controls of `mode` and hides the rest (no layout). Used by the
+ * instant change and by the slide, so both share one visibility rule. */
+static void set_active_mode_visibility(int mode)
+{
     int bib = (mode == 0);   /* Library: list + card + version */
 
     ctl_show(g_controls.btnOpen, bib);
@@ -847,7 +1212,17 @@ void set_active_mode(int mode)
     ctl_show(g_controls.btnThemeLight, settings);
     ctl_show(g_controls.btnThemeDark, settings);
     ctl_show(g_controls.lstPalette, settings);
+}
 
+/* A2: activates a mode. Instant apply for initial setup (create_controls),
+ * without slide animation. */
+void set_active_mode(int mode)
+{
+    if (g_active_mode == mode)
+        return;
+    g_active_mode = mode;
+
+    set_active_mode_visibility(mode);
     layout();
     RedrawWindow(g_hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
@@ -873,9 +1248,30 @@ static void set_language(StrLanguage lang)
     /* A scripted self-test changes the language only for its own session;
      * it must never overwrite the user's saved preference. */
     if (!g_selftest_mode && settings_save_language(lang) != 0)
-        set_status(tr(STR_SETTINGS_SAVE_FAILED));
+        set_status_key(STR_SETTINGS_SAVE_FAILED, NULL);
     relabel_controls();
     update_ui();
+    /* A status message shown before the language switch must follow the new
+     * language at once. */
+    refresh_status_text();
+    refresh_system_message();
+}
+
+/* Returns a rect centred inside `rc`, scaled to 96 %. Used to paint the
+ * transport and speed buttons "shrunk" while they stay pressed. The original
+ * rect (the clickable area) does not change. */
+static RECT shrink_rect(const RECT *rc, int pct)
+{
+    RECT s = *rc;
+    int w = rc->right - rc->left;
+    int h = rc->bottom - rc->top;
+    int nw = w * pct / 100;
+    int nh = h * pct / 100;
+    s.left = rc->left + (w - nw) / 2;
+    s.right = s.left + nw;
+    s.top = rc->top + (h - nh) / 2;
+    s.bottom = s.top + nh;
+    return s;
 }
 
 /* Returns black or white text, whichever has the higher WCAG contrast
@@ -892,6 +1288,77 @@ static COLORREF pick_text_on(COLORREF bg)
     double vs_white = 1.05 / (lum + 0.05);
     double vs_black = (lum + 0.05) / 0.05;
     return vs_white >= vs_black ? RGB(0xFF, 0xFF, 0xFF) : RGB(0x00, 0x00, 0x00);
+}
+
+/* Draws an owner-draw button with the style A "card" (Q-162): 2 px border,
+ * 3 px lower bevel, 2 px sink when pressed and 3 px inner focus.
+ * No new colours: everything is read from the palette (UI_C_*).
+ *
+ * pressed_shrink: while pressed, applies the Q-161 shrink (94 %) instead of
+ * the 2 px sink (transport and speed, so the 28 px tall buttons do not
+ * overflow). active: fills the face with the accent (active mode buttons)
+ * instead of the surface. draw_icon/kind: draws a transport glyph instead of
+ * centred text. */
+static void draw_owner_button(DRAWITEMSTRUCT *dis, int pressed_shrink,
+                              int active, const wchar_t *text, IconKind kind,
+                              int draw_icon)
+{
+    int pressed = dis->itemState & ODS_SELECTED;
+    int disabled = dis->itemState & ODS_DISABLED;
+    HDC hdc = dis->hDC;
+    RECT rc = dis->rcItem;
+    COLORREF surface = UI_C_SURFACE;
+    COLORREF fill = button_style_face_fill(active, surface, UI_C_ACCENT);
+    COLORREF text_fg = button_style_text_fg(disabled, surface);
+    COLORREF bevel = UI_C_SECONDARY;
+
+    /* Control background with the face fill (accent or surface). */
+    HBRUSH brush = CreateSolidBrush(fill);
+    FillRect(hdc, &rc, brush);
+    DeleteObject(brush);
+
+    /* Rect of the inner face: sunk 2 px when pressed, unless the Q-161 shrink
+     * is used (transport/speed). The face never leaves the control. */
+    RECT face;
+    if (pressed_shrink && pressed)
+        face = shrink_rect(&rc, BUTTON_STYLE_PRESS_PERCENT);
+    else
+        face = button_style_face_rect(&rc, pressed);
+
+    /* 2 px border around the face. */
+    HPEN pen = CreatePen(PS_SOLID, 2, UI_C_BORDER);
+    HPEN old_pen = (HPEN)SelectObject(hdc, pen);
+    HBRUSH old_brush = (HBRUSH)SelectObject(hdc, GetStockObject(NULL_BRUSH));
+    Rectangle(hdc, face.left, face.top, face.right, face.bottom);
+
+    /* 3 px lower bevel (existing light tone, not a new colour). */
+    HPEN bevel_pen = CreatePen(PS_SOLID, 3, bevel);
+    HPEN old_bevel_pen = (HPEN)SelectObject(hdc, bevel_pen);
+    MoveToEx(hdc, face.left, face.bottom - 1, NULL);
+    LineTo(hdc, face.right - 1, face.bottom - 1);
+    SelectObject(hdc, old_bevel_pen);
+    DeleteObject(bevel_pen);
+
+    SelectObject(hdc, old_brush);
+    SelectObject(hdc, old_pen);
+    DeleteObject(pen);
+
+    /* Content: transport glyph or centred text. */
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, text_fg);
+    SelectObject(hdc, g_font);
+    if (draw_icon)
+        icons_draw(hdc, face, kind, text_fg);
+    else if (text)
+        DrawTextW(hdc, text, -1, &face,
+                  DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    /* 3 px inner focus. */
+    if (dis->itemState & ODS_FOCUS) {
+        RECT focus = rc;
+        InflateRect(&focus, -3, -3);
+        DrawFocusRect(hdc, &focus);
+    }
 }
 
 /* Main window procedure. WM_CREATE builds controls + timer; WM_NOTIFY turns
@@ -915,6 +1382,18 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_SIZE:
         layout();
         return 0;
+
+    case WM_ERASEBKGND:
+        if (g_slide_finishing_library)
+            exclude_opaque_library_controls((HDC)wp);
+        /* Hiding, showing and laying out the panels erases the band at once;
+         * slide_present() paints that band from memory right after. */
+        if (g_slide_hold_band) {
+            RECT band;
+            if (slide_band(&band))
+                ExcludeClipRect((HDC)wp, band.left, band.top, band.right, band.bottom);
+        }
+        return DefWindowProcW(hwnd, msg, wp, lp);
 
     case WM_SETTINGCHANGE:
         /* Windows app colour mode changed: re-read it when the saved choice is
@@ -953,126 +1432,74 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_TIMER:
         if (wp == TIMER_UI)
             update_ui();
+        else if (wp == TIMER_SLIDE && g_slide_active) {
+            double progress = anim_progress(&g_slide_anim, GetTickCount());
+            if (progress >= 1.0)
+                finish_mode_slide();
+            else {
+                apply_slide_offsets(progress);
+                slide_present();
+            }
+        }
         return 0;
 
     case WM_DRAWITEM: {
         DRAWITEMSTRUCT *dis = (DRAWITEMSTRUCT *)lp;
-        IconKind kind;
-        COLORREF fg;
-        COLORREF bg;
-        HBRUSH face;
         if (dis->CtlType != ODT_BUTTON)
             return FALSE;
-        /* Text buttons: language, theme and version pickers (Settings panel,
-         * Q-121, Q-122). */
+
+        /* Style A "card" (Q-162): 2 px border, 3 px lower bevel, 2 px sink
+         * when pressed and 3 px inner focus. Every BS_OWNERDRAW control goes
+         * through here. No new colours. */
+        wchar_t text[64];
+        GetWindowTextW(dis->hwndItem, text, 64);
+
+        /* Text buttons: language and theme pickers. */
         if (dis->CtlID == IDC_BTN_LANG_EN || dis->CtlID == IDC_BTN_LANG_ES
             || dis->CtlID == IDC_BTN_THEME_SYSTEM || dis->CtlID == IDC_BTN_THEME_LIGHT
             || dis->CtlID == IDC_BTN_THEME_DARK) {
-            wchar_t text[64];
-            COLORREF text_fg = (dis->itemState & ODS_DISABLED)
-                ? GetSysColor(COLOR_GRAYTEXT) : pick_text_on(UI_C_SUPERFICIE);
-            HBRUSH text_bg = CreateSolidBrush(UI_C_SUPERFICIE);
-            GetWindowTextW(dis->hwndItem, text, 64);
-            FillRect(dis->hDC, &dis->rcItem, text_bg);
-            DeleteObject(text_bg);
-            SetBkMode(dis->hDC, TRANSPARENT);
-            SetTextColor(dis->hDC, text_fg);
-            SelectObject(dis->hDC, g_font);
-            DrawTextW(dis->hDC, text, -1, &dis->rcItem,
-                      DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            if (dis->itemState & ODS_FOCUS) {
-                RECT focus = dis->rcItem;
-                InflateRect(&focus, -3, -3);
-                DrawFocusRect(dis->hDC, &focus);
-            }
+            draw_owner_button(dis, 0, 0, text, ICON_PLAY, 0);
             return TRUE;
         }
-        /* Action buttons: open, remove, clear, speed and version use the palette surface. */
+        /* Action buttons: open, remove, clear and version use the palette
+         * surface; speed also applies the Q-161 94 % shrink when pressed. */
         if (dis->CtlID == IDC_BTN_OPEN || dis->CtlID == IDC_BTN_REMOVE
-            || dis->CtlID == IDC_BTN_CLEAR || dis->CtlID == IDC_BTN_SPEED
-            || dis->CtlID == IDC_BTN_PAIR) {
-            wchar_t text[64];
-            COLORREF text_fg = (dis->itemState & ODS_DISABLED)
-                ? GetSysColor(COLOR_GRAYTEXT) : pick_text_on(UI_C_SUPERFICIE);
-            HBRUSH text_bg = CreateSolidBrush(UI_C_SUPERFICIE);
-            GetWindowTextW(dis->hwndItem, text, 64);
-            FillRect(dis->hDC, &dis->rcItem, text_bg);
-            DeleteObject(text_bg);
-            SetBkMode(dis->hDC, TRANSPARENT);
-            SetTextColor(dis->hDC, text_fg);
-            SelectObject(dis->hDC, g_font);
-            DrawTextW(dis->hDC, text, -1, &dis->rcItem,
-                      DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            if (dis->itemState & ODS_FOCUS) {
-                RECT focus = dis->rcItem;
-                InflateRect(&focus, -3, -3);
-                DrawFocusRect(dis->hDC, &focus);
-            }
+            || dis->CtlID == IDC_BTN_CLEAR || dis->CtlID == IDC_BTN_PAIR) {
+            draw_owner_button(dis, 0, 0, text, ICON_PLAY, 0);
             return TRUE;
         }
-        /* Mode buttons (A2): the active one is painted with accent color and
-         * border (Q-078, WCAG 1.4.1); inactive ones use the surface. */
+        if (dis->CtlID == IDC_BTN_SPEED) {
+            draw_owner_button(dis, 1, 0, text, ICON_PLAY, 0);
+            return TRUE;
+        }
+        /* Mode buttons: the active one is painted with the accent color. */
         if (dis->CtlID == IDC_BTN_MODE_LIBRARY
             || dis->CtlID == IDC_BTN_MODE_SETTINGS) {
             int active = (dis->CtlID == IDC_BTN_MODE_LIBRARY && g_active_mode == 0)
                       || (dis->CtlID == IDC_BTN_MODE_SETTINGS && g_active_mode == 2);
-            HBRUSH modeFace = CreateSolidBrush(active ? UI_C_ACENTO : UI_C_SUPERFICIE);
-            FillRect(dis->hDC, &dis->rcItem, modeFace);
-            DeleteObject(modeFace);
-            if (active) {
-                HPEN pen = CreatePen(PS_SOLID, 2, UI_C_BORDE);
-                HPEN old_pen = (HPEN)SelectObject(dis->hDC, pen);
-                HBRUSH old_brush = (HBRUSH)SelectObject(dis->hDC,
-                    GetStockObject(NULL_BRUSH));
-                Rectangle(dis->hDC, dis->rcItem.left, dis->rcItem.top,
-                          dis->rcItem.right, dis->rcItem.bottom);
-                SelectObject(dis->hDC, old_brush);
-                SelectObject(dis->hDC, old_pen);
-                DeleteObject(pen);
-            }
-            wchar_t text[64];
-            GetWindowTextW(dis->hwndItem, text, 64);
-            SetBkMode(dis->hDC, TRANSPARENT);
-            SetTextColor(dis->hDC, active ? pick_text_on(UI_C_ACENTO) : UI_C_PRIMARIO);
-            SelectObject(dis->hDC, g_font);
-            DrawTextW(dis->hDC, text, -1, &dis->rcItem,
-                      DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            if (dis->itemState & ODS_FOCUS) {
-                RECT focus = dis->rcItem;
-                InflateRect(&focus, -3, -3);
-                DrawFocusRect(dis->hDC, &focus);
-            }
+            draw_owner_button(dis, 0, active, text, ICON_PLAY, 0);
             return TRUE;
         }
+        /* Transport: previous, play/pause and next. Q-161 94 % shrink when
+         * pressed (no 2 px sink, to avoid overflowing the 28 px tall buttons). */
         switch (dis->CtlID) {
         case IDC_BTN_PLAY: {
             TransportLogicalState ls = transport_logical_state(g_player_snapshot.state,
                 g_player_snapshot.speed_ppm == PLAYER_FLSM_SPEED_PPM,
                 g_player_snapshot.pair_sel, g_player_snapshot.pair_count);
-            kind = ls.playing ? ICON_PAUSE : ICON_PLAY;
-            break;
+            draw_owner_button(dis, 1, 0, NULL,
+                              ls.playing ? ICON_PAUSE : ICON_PLAY, 1);
+            return TRUE;
         }
-        case IDC_BTN_PREVIOUS: kind = ICON_PREVIOUS; break;
-        case IDC_BTN_NEXT:     kind = ICON_NEXT; break;
+        case IDC_BTN_PREVIOUS:
+            draw_owner_button(dis, 1, 0, NULL, ICON_PREVIOUS, 1);
+            return TRUE;
+        case IDC_BTN_NEXT:
+            draw_owner_button(dis, 1, 0, NULL, ICON_NEXT, 1);
+            return TRUE;
         default:
             return FALSE;
         }
-        /* Disabled buttons are grey; the rest use the theme accent. */
-        if (dis->itemState & ODS_DISABLED)
-            fg = GetSysColor(COLOR_GRAYTEXT);
-        else
-            fg = UI_C_ACENTO;
-        bg = UI_C_SUPERFICIE;
-        face = CreateSolidBrush(bg);
-        FillRect(dis->hDC, &dis->rcItem, face);
-        DeleteObject(face);
-        icons_draw(dis->hDC, dis->rcItem, kind, fg);
-        if (dis->itemState & ODS_FOCUS) {
-            RECT focus = dis->rcItem;
-            InflateRect(&focus, -3, -3);
-            DrawFocusRect(dis->hDC, &focus);
-        }
-        return TRUE;
     }
 
     case WM_CTLCOLORSTATIC:
@@ -1081,11 +1508,11 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         HDC hdc = (HDC)wp;
         HWND ctl = (HWND)lp;
         SetBkMode(hdc, TRANSPARENT);
-        /* Default: window background (UI_C_FONDO), no box. So labels,
+        /* Default: window background (UI_C_BACKGROUND), no box. So labels,
          * read-only values, group titles and the loop checkbox do not look
          * like highlighted boxes. */
         HBRUSH brush = g_brushBg;
-        SetBkColor(hdc, UI_C_FONDO);
+        SetBkColor(hdc, UI_C_BACKGROUND);
         if (ctl == g_controls.valState) {
             PlayerState st = g_player_snapshot.state;
             COLORREF c = g_ui_theme_dark ? UI_STATE_DARK_LOADING : UI_STATE_LIGHT_LOADING;
@@ -1097,9 +1524,9 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 c = g_ui_theme_dark ? UI_STATE_DARK_FINISHED : UI_STATE_LIGHT_FINISHED;
             SetTextColor(hdc, c);
         } else if (ctl == g_controls.valSystem) {
-            SetTextColor(hdc, UI_C_SECUNDARIO);
+            SetTextColor(hdc, UI_C_SECONDARY);
         } else {
-            SetTextColor(hdc, UI_C_PRIMARIO);
+            SetTextColor(hdc, UI_C_PRIMARY);
         }
         /* Action and mode buttons keep their surface and border. */
         if (ctl == g_controls.btnOpen || ctl == g_controls.btnRemove
@@ -1112,7 +1539,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             || ctl == g_controls.btnModeLibrary
             || ctl == g_controls.btnModeSettings) {
             brush = g_brushFace;
-            SetBkColor(hdc, UI_C_SUPERFICIE);
+            SetBkColor(hdc, UI_C_SURFACE);
         }
         return (LRESULT)brush;
     }
@@ -1130,9 +1557,9 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             DeleteObject(g_brushBg);
             g_brushBg = NULL;
         }
-        if (g_brushBorde) {
-            DeleteObject(g_brushBorde);
-            g_brushBorde = NULL;
+        if (g_brushBorder) {
+            DeleteObject(g_brushBorder);
+            g_brushBorder = NULL;
         }
         if (g_brushFace) {
             DeleteObject(g_brushFace);
@@ -1344,7 +1771,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
     /* Written last: opening the first track on the command line overwrites the
      * status bar, so the notice about a bad settings file goes after it. */
     if (g_settings_status == SETTINGS_INVALID)
-        set_status(tr(STR_SETTINGS_INVALID));
+        set_status_key(STR_SETTINGS_INVALID, NULL);
     if (!g_font_loaded)
         set_status(tr(STR_FONT_MISSING));
 

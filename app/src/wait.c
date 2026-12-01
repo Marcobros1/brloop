@@ -1,8 +1,8 @@
 #include "wait.h"
 
-/* Jugador cuyas lecturas de estado usa wait_until_for_test. Se inyecta con
- * wait_set_player; el selftest pasa el suyo, los tests unitarios pueden pasar
- * un mock o dejarlo NULL. */
+/* Player that wait_until_for_test reads the playback state from. It is
+ * injected with wait_set_player; the selftest passes its own, the unit tests
+ * can pass a mock or leave it NULL. */
 static Player *g_player;
 
 void wait_pump(DWORD ms)

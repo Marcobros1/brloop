@@ -19,10 +19,14 @@
 #include <string.h>
 #include <wchar.h>
 
+#include "anim.h"
 #include "library.h"
 #include "palette.h"
 #include "palette_tables.h"
+#include "panel_slide.h"
 #include "player.h"
+#include "ui_panels.h"
+#include "button_style.h"
 #include "settings.h"
 #include "strings.h"
 
@@ -252,12 +256,12 @@ static void test_palette_load_two_variants(void)
     Palette p;
     size_t i;
 
-    note("== palette_load, name with Claro and Oscuro ==");
+    note("== palette_load, name with light and dark ==");
 
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         check(palette_load(cases[i].name, "Claro", &p) == 1 &&
               p.background.light == cases[i].light && p.background.dark == cases[i].dark,
-              "%s: background light/dark are its Claro/Oscuro bg", cases[i].name);
+              "%s: background light/dark match its light/dark entries", cases[i].name);
     }
 
     check(palette_load("Metroid Prime", "Claro", &p) == 1 &&
@@ -268,7 +272,7 @@ static void test_palette_load_two_variants(void)
           p.playing.light == RGB(0x1B, 0x61, 0x2F) && p.playing.dark == RGB(0x8F, 0xE3, 0x9A) &&
           p.paused.light == RGB(0x82, 0x45, 0x00) && p.paused.dark == RGB(0xFF, 0xB3, 0x6B) &&
           p.finished.light == RGB(0x1F, 0x4E, 0x8C) && p.finished.dark == RGB(0x9D, 0xC3, 0xFF),
-          "Metroid Prime (visor): every field maps to its row's Claro/Oscuro value");
+          "Metroid Prime (visor): every field maps to its row's light/dark value");
 }
 
 /* A name with one variant copies that variant to the missing side. */
@@ -282,26 +286,26 @@ static void test_palette_load_single_variant(void)
           p.background.light == RGB(0xE3, 0xE3, 0xE3) && p.background.dark == RGB(0xE3, 0xE3, 0xE3) &&
           p.accent.light == RGB(0x0A, 0x6B, 0xA1) && p.accent.dark == RGB(0x0A, 0x6B, 0xA1) &&
           p.text.dark == RGB(0x00, 0x00, 0x00),
-          "Wii Blanco (Claro only): dark side copies Claro");
+          "Wii Blanco (light only): dark side copies light");
 
     check(palette_load("GameCube Jet Black", "Oscuro", &p) == 1 &&
           p.background.light == RGB(0x0F, 0x0F, 0x12) && p.background.dark == RGB(0x0F, 0x0F, 0x12) &&
           p.accent.light == RGB(0x7C, 0xB8, 0xFF) && p.accent.dark == RGB(0x7C, 0xB8, 0xFF) &&
           p.text.light == RGB(0xFF, 0xFF, 0xFF),
-          "GameCube Jet Black (Oscuro only): light side copies Oscuro");
+          "GameCube Jet Black (dark only): light side copies dark");
 }
 
 /* The variant argument is ignored: both sides load whatever it says. */
 static void test_palette_load_ignores_variant(void)
 {
-    Palette claro, oscuro;
+    Palette light, dark;
 
     note("== palette_load, variant argument is ignored ==");
 
-    check(palette_load("Metroid Prime", "Claro", &claro) == 1 &&
-          palette_load("Metroid Prime", "Oscuro", &oscuro) == 1 &&
-          memcmp(&claro, &oscuro, sizeof claro) == 0,
-          "Metroid Prime (visor): Claro and Oscuro requests fill the same palette");
+    check(palette_load("Metroid Prime", "Claro", &light) == 1 &&
+          palette_load("Metroid Prime", "Oscuro", &dark) == 1 &&
+          memcmp(&light, &dark, sizeof light) == 0,
+          "Metroid Prime (visor): light and dark requests fill the same palette");
 }
 
 static void test_palette_load_rejects(void)
@@ -317,9 +321,9 @@ static void test_palette_load_rejects(void)
 }
 
 /* Secondary text: 70% text over 30% surface, per channel, integer division.
- * Metroid Prime Claro: text 000000, surface DECFB5 -> 66,62,54.
- * Oscuro: text FFFFFF, surface 3C2A14 -> 196,191,184. */
-static void test_texto_secundario(void)
+ * Metroid Prime light: text 000000, surface DECFB5 -> 66,62,54.
+ * dark: text FFFFFF, surface 3C2A14 -> 196,191,184. */
+static void test_secondary_text(void)
 {
     Palette p;
 
@@ -362,14 +366,14 @@ static double luminance(COLORREF c)
 
 static double contrast_ratio(COLORREF a, COLORREF b)
 {
-    double la = luminance(a), lb = luminance(b);
+    double lum_a = luminance(a), lum_b = luminance(b);
 
-    if (la < lb) {
-        double t = la;
-        la = lb;
-        lb = t;
+    if (lum_a < lum_b) {
+        double t = lum_a;
+        lum_a = lum_b;
+        lum_b = t;
     }
-    return (la + 0.05) / (lb + 0.05);
+    return (lum_a + 0.05) / (lum_b + 0.05);
 }
 
 /* Every catalog variant: the main text and the three state texts (playing,
@@ -636,6 +640,366 @@ static void test_settings_write_format(void)
     settings_sandbox_teardown();
 }
 
+/* --------------------------------------------------------------- timing --- */
+
+/* Animation timing: progress 0.0 -> 1.0 over the duration, end at duration,
+ * restart, and inactive when done. The clock is a fixed DWORD passed in, so
+ * each case is exact and does not depend on real time or Sleep. Runs
+ * headless: no window, no audio. */
+static void test_anim_inactive_by_default(void)
+{
+    Anim a = { 0, 0 };
+
+    note("== anim inactive by default ==");
+    check(anim_progress(&a, 1000) == 0.0, "inactive: progress 0.0");
+    check(anim_is_active(&a, 1000) == 0, "inactive: not active");
+}
+
+static void test_anim_starts_at_zero(void)
+{
+    Anim a = { 0, 0 };
+
+    note("== anim starts at zero ==");
+    anim_start(&a, 1000, 200);
+    check(anim_is_active(&a, 1000) == 1, "started: active");
+    check(anim_progress(&a, 1000) == 0.0, "started: progress practically 0");
+}
+
+static void test_anim_reaches_one_at_end(void)
+{
+    Anim a = { 0, 0 };
+
+    note("== anim reaches one at the end of its duration ==");
+    anim_start(&a, 1000, 50);
+    check(anim_progress(&a, 1049) < 1.0, "just before end: progress below 1");
+    check(anim_progress(&a, 1050) == 1.0, "at the end: progress 1.0");
+    check(anim_is_active(&a, 1050) == 0, "at the end: inactive");
+}
+
+static void test_anim_stops(void)
+{
+    Anim a = { 0, 0 };
+
+    note("== anim_stop sets progress back to zero ==");
+    anim_start(&a, 1000, 500);
+    anim_stop(&a);
+    check(anim_progress(&a, 1500) == 0.0, "stopped: progress back to 0.0");
+    check(anim_is_active(&a, 1500) == 0, "stopped: inactive");
+}
+
+static void test_anim_restart_resets_progress(void)
+{
+    Anim a = { 0, 0 };
+
+    note("== restart resets progress ==");
+    anim_start(&a, 1000, 200);
+    check(anim_progress(&a, 1060) > 0.0, "mid-way: progress above 0");
+    anim_start(&a, 1200, 200); /* restart */
+    check(anim_progress(&a, 1205) < 0.05, "after restart: progress near 0");
+    check(anim_progress(&a, 1400) == 1.0, "after second duration: progress 1.0");
+}
+
+static void test_anim_stays_within_range(void)
+{
+    Anim a = { 0, 0 };
+    DWORD now;
+    double p;
+
+    note("== anim stays within [0, 1] ==");
+    anim_start(&a, 1000, 150);
+    for (now = 1000; now <= 1250; now += 20) {
+        p = anim_progress(&a, now);
+        check(p >= 0.0 && p <= 1.0, "progress within [0,1] during animation");
+    }
+    check(anim_progress(&a, 1150) == 1.0, "at the end: progress 1.0");
+}
+
+/* ----------------------------------------------------------- panel slide --- */
+
+/* Panel slide: pure position math. No HWND, no timer. Progress comes from
+ * anim_progress() (0.0..1.0), width is the panel width in pixels. Returns
+ * offset relative to layout's normal X. Old panel: 0 -> -w. New panel: +w -> 0. */
+static void test_slide_old_offset_at_start(void)
+{
+    note("== slide old offset at start (p=0) ==");
+    check(panel_slide_old_offset(0.0, 400, -1) == 0,
+          "p=0.0, width=400, dir=-1: old panel at normal position (0)");
+}
+
+static void test_slide_old_offset_at_end(void)
+{
+    note("== slide old offset at end (p=1) ==");
+    check(panel_slide_old_offset(1.0, 400, -1) == -400,
+          "p=1.0, width=400, dir=-1: old panel fully out to the left (-400)");
+}
+
+static void test_slide_old_offset_mid(void)
+{
+    note("== slide old offset at mid (p=0.5) ==");
+    check(panel_slide_old_offset(0.5, 400, -1) == -200,
+          "p=0.5, width=400, dir=-1: old panel halfway out to the left (-200)");
+}
+
+static void test_slide_old_offset_clamp(void)
+{
+    note("== slide old offset clamps progress to [0, 1] ==");
+    check(panel_slide_old_offset(-0.3, 400, -1) == 0,
+          "p<0: old offset clamped to 0");
+    check(panel_slide_old_offset(1.3, 400, -1) == -400,
+          "p>1: old offset clamped to -width");
+}
+
+/* ----------------------------------------------------------- panel slide --- */
+
+static void test_slide_new_offset_at_start(void)
+{
+    note("== slide new offset at start (p=0) ==");
+    check(panel_slide_new_offset(0.0, 400, -1) == 400,
+          "p=0.0, width=400, dir=-1: new panel fully out to the right (+400)");
+}
+
+static void test_slide_new_offset_at_end(void)
+{
+    note("== slide new offset at end (p=1) ==");
+    check(panel_slide_new_offset(1.0, 400, -1) == 0,
+          "p=1.0, width=400, dir=-1: new panel at normal position (0)");
+}
+
+static void test_slide_new_offset_mid(void)
+{
+    note("== slide new offset at mid (p=0.5) ==");
+    check(panel_slide_new_offset(0.5, 400, -1) == 200,
+          "p=0.5, width=400, dir=-1: new panel halfway in from the right (+200)");
+}
+
+static void test_slide_new_offset_clamp(void)
+{
+    note("== slide new offset clamps progress to [0, 1] ==");
+    check(panel_slide_new_offset(-0.3, 400, -1) == 400,
+          "p<0: new offset clamped to +width");
+    check(panel_slide_new_offset(1.3, 400, -1) == 0,
+          "p>1: new offset clamped to 0");
+}
+
+static void test_slide_old_offset_reverse_at_start(void)
+{
+    note("== slide old offset reverse at start (p=0, dir=+1) ==");
+    check(panel_slide_old_offset(0.0, 400, +1) == 0,
+          "p=0.0, width=400, dir=+1: old panel at normal position (0)");
+}
+
+static void test_slide_old_offset_reverse_at_end(void)
+{
+    note("== slide old offset reverse at end (p=1, dir=+1) ==");
+    check(panel_slide_old_offset(1.0, 400, +1) == 400,
+          "p=1.0, width=400, dir=+1: old panel fully out to the right (+400)");
+}
+
+static void test_slide_old_offset_reverse_mid(void)
+{
+    note("== slide old offset reverse at mid (p=0.5, dir=+1) ==");
+    check(panel_slide_old_offset(0.5, 400, +1) == 200,
+          "p=0.5, width=400, dir=+1: old panel halfway out to the right (+200)");
+}
+
+static void test_slide_old_offset_reverse_clamp(void)
+{
+    note("== slide old offset reverse clamps progress to [0, 1] (dir=+1) ==");
+    check(panel_slide_old_offset(-0.3, 400, +1) == 0,
+          "p<0: old offset clamped to 0");
+    check(panel_slide_old_offset(1.3, 400, +1) == 400,
+          "p>1: old offset clamped to +width");
+}
+
+static void test_slide_new_offset_reverse_at_start(void)
+{
+    note("== slide new offset reverse at start (p=0, dir=+1) ==");
+    check(panel_slide_new_offset(0.0, 400, +1) == -400,
+          "p=0.0, width=400, dir=+1: new panel fully out to the left (-400)");
+}
+
+static void test_slide_new_offset_reverse_at_end(void)
+{
+    note("== slide new offset reverse at end (p=1, dir=+1) ==");
+    check(panel_slide_new_offset(1.0, 400, +1) == 0,
+          "p=1.0, width=400, dir=+1: new panel at normal position (0)");
+}
+
+static void test_slide_new_offset_reverse_mid(void)
+{
+    note("== slide new offset reverse at mid (p=0.5, dir=+1) ==");
+    check(panel_slide_new_offset(0.5, 400, +1) == -200,
+          "p=0.5, width=400, dir=+1: new panel halfway in from the left (-200)");
+}
+
+static void test_slide_new_offset_reverse_clamp(void)
+{
+    note("== slide new offset reverse clamps progress to [0, 1] (dir=+1) ==");
+    check(panel_slide_new_offset(-0.3, 400, +1) == -400,
+          "p<0: new offset clamped to -width");
+    check(panel_slide_new_offset(1.3, 400, +1) == 0,
+          "p>1: new offset clamped to 0");
+}
+
+/* panel_slide_frame_rect: the trail of a control between two frames covers the
+ * exit position and the entry position, without growing in height. Used by the
+ * immediate repaint of each frame of the slide (Q-170). */
+static void test_slide_frame_rect_covers_both_positions(void)
+{
+    RECT rc = { 100, 50, 140, 90 };
+
+    note("== panel_slide_frame_rect covers the previous and the current position ==");
+    check(panel_slide_frame_rect(&rc, -200, -100).left == 100 - 200 &&
+              panel_slide_frame_rect(&rc, -200, -100).right == 140 - 100,
+          "covers from the previous position (-200) to the current one (-100)");
+    check(panel_slide_frame_rect(&rc, -200, -100).top == 50 &&
+              panel_slide_frame_rect(&rc, -200, -100).bottom == 90,
+          "height unchanged between frames");
+}
+
+static void test_slide_frame_rect_same_offset_is_the_rect(void)
+{
+    RECT rc = { 100, 50, 140, 90 };
+    RECT r = panel_slide_frame_rect(&rc, 0, 0);
+
+    note("== panel_slide_frame_rect, same offset in both frames ==");
+    check(r.left == rc.left && r.right == rc.right && r.top == rc.top &&
+              r.bottom == rc.bottom,
+          "no movement: the trail is the control rect itself");
+}
+
+/* ------------------------------------------------------- panel membership --- */
+
+/* Which controls belong to which mode (set_active_mode in main.c). Pure
+ * table, no HWND: ids come from ui_types.h. Expected sets are read from
+ * set_active_mode, not from ui_panels.c. */
+static void test_panel_membership_disjoint(void)
+{
+    int i, j, shared = 0;
+    int lib_n = panel_ids_count(PANEL_LIBRARY), set_n = panel_ids_count(PANEL_SETTINGS);
+    note("== panel membership: Library and Settings sets are disjoint ==");
+    /* Guard: an empty table would make "disjoint" pass for free. */
+    check(lib_n > 0 && set_n > 0, "both panel tables are non-empty");
+    for (i = 0; i < lib_n; i++)
+        for (j = 0; j < set_n; j++)
+            if (panel_ids_get(PANEL_LIBRARY, i) == panel_ids_get(PANEL_SETTINGS, j))
+                shared++;
+    check(shared == 0, "no control id belongs to both Library and Settings");
+}
+
+static void test_panel_membership_no_duplicates(void)
+{
+    int panel, i, j, dup = 0;
+    note("== panel membership: no duplicate ids inside a panel ==");
+    for (panel = 0; panel < 2; panel++) {
+        int n = panel_ids_count((PanelId)panel);
+        for (i = 0; i < n; i++)
+            for (j = i + 1; j < n; j++)
+                if (panel_ids_get((PanelId)panel, i) == panel_ids_get((PanelId)panel, j))
+                    dup++;
+    }
+    check(dup == 0, "no id appears twice in the same panel");
+}
+
+static void test_panel_membership_settings_set(void)
+{
+    /* set_active_mode: ctl_show(..., settings) with settings = (mode == 2). */
+    static const int expected[] = {
+        IDC_CAP_LANG, IDC_CAP_THEME, IDC_CAP_PALETTE, IDC_BTN_LANG_EN,
+        IDC_BTN_LANG_ES, IDC_BTN_THEME_SYSTEM, IDC_BTN_THEME_LIGHT,
+        IDC_BTN_THEME_DARK, IDC_LST_PALETTE
+    };
+    int n = (int)(sizeof expected / sizeof expected[0]);
+    int i;
+    note("== panel membership: Settings set matches set_active_mode ==");
+    check(panel_ids_count(PANEL_SETTINGS) == n, "Settings set has %d ids", n);
+    for (i = 0; i < n; i++) {
+        int found = 0, k;
+        for (k = 0; k < panel_ids_count(PANEL_SETTINGS); k++)
+            if (panel_ids_get(PANEL_SETTINGS, k) == expected[i])
+                found = 1;
+        check(found, "Settings owns control id %d", expected[i]);
+    }
+}
+
+static void test_panel_membership_library_set(void)
+{
+    /* set_active_mode: the 22 ctl_show(..., bib) calls with bib = (mode == 0). */
+    static const int expected[] = {
+        IDC_BTN_OPEN, IDC_BTN_REMOVE, IDC_BTN_CLEAR, IDC_GROUP_LIB, IDC_LIST,
+        IDC_GROUP_INFO, IDC_VAL_NAME, IDC_VAL_PATH, IDC_CAP_RATE, IDC_VAL_RATE,
+        IDC_CAP_CH, IDC_VAL_CH, IDC_CAP_DUR, IDC_VAL_DUR, IDC_CAP_LOOP,
+        IDC_VAL_LOOP, IDC_GROUP_SPEED, IDC_VAL_SPEED, IDC_VAL_DEVRATE,
+        IDC_BTN_SPEED, IDC_BTN_PAIR, IDC_CAP_VER
+    };
+    int n = (int)(sizeof expected / sizeof expected[0]);
+    int i;
+    note("== panel membership: Library set matches set_active_mode ==");
+    check(panel_ids_count(PANEL_LIBRARY) == n, "Library set has %d ids", n);
+    for (i = 0; i < n; i++) {
+        int found = 0, k;
+        for (k = 0; k < panel_ids_count(PANEL_LIBRARY); k++)
+            if (panel_ids_get(PANEL_LIBRARY, k) == expected[i])
+                found = 1;
+        check(found, "Library owns control id %d", expected[i]);
+    }
+}
+
+/* ------------------------------------------------------------ button_style --- */
+
+/* button_style_face_rect: at rest it returns the control rect; pressed it
+ * sinks BUTTON_STYLE_SINK px without leaving the control rect. */
+static void test_button_style_face_rect_rest(void)
+{
+    RECT rc = { 10, 20, 110, 60 };
+    RECT face = button_style_face_rect(&rc, 0);
+    check(face.left == 10 && face.top == 20 && face.right == 110 && face.bottom == 60,
+          "face at rest equals the control rect");
+}
+
+static void test_button_style_face_rect_pressed(void)
+{
+    RECT rc = { 10, 20, 110, 60 };
+    RECT face = button_style_face_rect(&rc, 1);
+    check(face.left == 12 && face.top == 22 && face.right == 108 && face.bottom == 58,
+          "pressed face is shifted %d px and shrinks on each side", BUTTON_STYLE_SINK);
+}
+
+static void test_button_style_face_rect_pressed_small_control(void)
+{
+    /* A control too small to sink 2 px on each side: the face is clamped to
+     * the control rect and never leaves it. */
+    RECT rc = { 0, 0, 3, 3 };
+    RECT face = button_style_face_rect(&rc, 1);
+    check(face.left == 0 && face.top == 0 && face.right == 3 && face.bottom == 3,
+          "tiny control: pressed face clamps to the control rect");
+}
+
+/* button_style_face_fill: active uses the accent, inactive the surface. */
+static void test_button_style_face_fill(void)
+{
+    COLORREF surface = RGB(0xEE, 0xEE, 0xEE);
+    COLORREF accent = RGB(0x0A, 0x5D, 0x6B);
+    check(button_style_face_fill(1, surface, accent) == accent,
+          "active mode button uses the accent fill");
+    check(button_style_face_fill(0, surface, accent) == surface,
+          "inactive mode button uses the surface fill");
+}
+
+/* button_style_text_fg: disabled uses the system grey; enabled picks white
+ * on a dark background and black on a light one (4.5:1 in both themes). */
+static void test_button_style_text_fg(void)
+{
+    COLORREF dark = RGB(0x1E, 0x14, 0x10);
+    COLORREF light = RGB(0xFD, 0xF6, 0xEF);
+    check(button_style_text_fg(1, dark) == GetSysColor(COLOR_GRAYTEXT),
+          "disabled button text is the system grey");
+    check(button_style_text_fg(0, dark) == RGB(0xFF, 0xFF, 0xFF),
+          "enabled text on dark background is white");
+    check(button_style_text_fg(0, light) == RGB(0x00, 0x00, 0x00),
+          "enabled text on light background is black");
+}
+
 /* -------------------------------------------------------------------- main --- */
 
 int main(void)
@@ -651,11 +1015,48 @@ int main(void)
     test_palette_load_single_variant();
     test_palette_load_ignores_variant();
     test_palette_load_rejects();
-    test_texto_secundario();
+    test_secondary_text();
     test_catalog_getters();
     test_catalog_contrast();
     test_settings_palette();
     test_settings_write_format();
+
+    test_anim_inactive_by_default();
+    test_anim_starts_at_zero();
+    test_anim_reaches_one_at_end();
+    test_anim_stops();
+    test_anim_restart_resets_progress();
+    test_anim_stays_within_range();
+
+    test_slide_old_offset_at_start();
+    test_slide_old_offset_at_end();
+    test_slide_old_offset_mid();
+    test_slide_old_offset_clamp();
+    test_slide_new_offset_at_start();
+    test_slide_new_offset_at_end();
+    test_slide_new_offset_mid();
+    test_slide_new_offset_clamp();
+    test_slide_old_offset_reverse_at_start();
+    test_slide_old_offset_reverse_at_end();
+    test_slide_old_offset_reverse_mid();
+    test_slide_old_offset_reverse_clamp();
+    test_slide_new_offset_reverse_at_start();
+    test_slide_new_offset_reverse_at_end();
+    test_slide_new_offset_reverse_mid();
+    test_slide_new_offset_reverse_clamp();
+    test_slide_frame_rect_covers_both_positions();
+    test_slide_frame_rect_same_offset_is_the_rect();
+
+    test_panel_membership_disjoint();
+    test_panel_membership_no_duplicates();
+    test_panel_membership_library_set();
+    test_panel_membership_settings_set();
+
+    test_button_style_face_rect_rest();
+    test_button_style_face_rect_pressed();
+    test_button_style_face_rect_pressed_small_control();
+    test_button_style_face_fill();
+    test_button_style_text_fg();
 
     {
         char line[200];
