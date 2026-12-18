@@ -289,10 +289,157 @@ jobs:
           path: coverage/core-*.xml
           retention-days: 30
 
-  # 7. Limpieza de intermedios de build (solo cosmética del runner).
+  # 7. SonarQube scan: regenera cobertura localmente (rutas de <source> correctas).
+  sonar:
+    runs-on: windows-latest
+    needs: [build-app, build-core]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Download app build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: app-build
+          path: app/build
+      - name: Download core build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: core-build
+          path: core/build
+      - name: Install OpenCppCoverage
+        shell: pwsh
+        run: |
+          $url = 'https://github.com/OpenCppCoverage/OpenCppCoverage/releases/download/release-0.9.9.0/OpenCppCoverageSetup-x64-0.9.9.0.exe'
+          $expectedHash = '2295a733da39412c61e4f478677519dd0bb1893d88313ce56b468c9e50517888'
+          $installer = Join-Path $env:TEMP 'OpenCppCoverageSetup-x64-0.9.9.0.exe'
+          Invoke-WebRequest -Uri $url -OutFile $installer
+          $actualHash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualHash -ne $expectedHash) { throw "OpenCppCoverage SHA-256 mismatch" }
+          Start-Process -FilePath $installer -ArgumentList '/VERYSILENT' -Wait
+          $oc = Join-Path $env:ProgramFiles 'OpenCppCoverage\OpenCppCoverage.exe'
+          $deadline = (Get-Date).AddSeconds(120)
+          while (-not (Test-Path $oc) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+          if (-not (Test-Path $oc)) { throw "OpenCppCoverage.exe not found" }
+      - name: Cobertura selftest de ventana (debug /Od /Zi)
+        shell: pwsh
+        run: |
+          $root = (Get-Location).Path
+          $cov = Join-Path $root 'coverage'
+          $dbg = Join-Path $cov 'debug'
+          New-Item -ItemType Directory -Force -Path $dbg | Out-Null
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $msvcDir = Get-ChildItem (Join-Path $vs 'VC\Tools\MSVC') -Directory | Sort-Object { [version]$_.Name } | Select-Object -Last 1
+          $msvc = $msvcDir.FullName
+          $cl = Join-Path $msvc 'bin\Hostx64\x64\cl.exe'
+          $kitRoot = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows Kits\Installed Roots' -ErrorAction SilentlyContinue).KitsRoot10
+          if (-not $kitRoot) { $kitRoot = "${env:ProgramFiles(x86)}\Windows Kits\10" }
+          $kitVer = Get-ChildItem (Join-Path $kitRoot 'Include') -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' -and (Test-Path (Join-Path $_.FullName 'um\windows.h')) } | Sort-Object { [version]$_.Name } | Select-Object -Last 1
+          $kit = $kitVer.Name
+          $rc = Join-Path $kitRoot "bin\$kit\x64\rc.exe"
+          $env:INCLUDE = (@((Join-Path $msvc 'include'), (Join-Path $kitRoot "Include\$kit\ucrt"), (Join-Path $kitRoot "Include\$kit\shared"), (Join-Path $kitRoot "Include\$kit\um"), (Join-Path $kitRoot "Include\$kit\winrt")) -join ';')
+          $env:LIB = (@((Join-Path $msvc 'lib\x64'), (Join-Path $kitRoot "Lib\$kit\ucrt\x64"), (Join-Path $kitRoot "Lib\$kit\um\x64")) -join ';')
+          $env:PATH = (Join-Path $msvc 'bin\Hostx64\x64') + ';' + $env:PATH
+          $srcFiles = @(Get-Content (Join-Path $root 'app\sources.txt') | Where-Object { $_.Trim() } | ForEach-Object { Join-Path $root $_ })
+          Push-Location $dbg
+          try {
+            & $rc @('/nologo', '/fo', 'brloop.res', "$root\app\src\brloop.rc")
+            $clArgs = @('/nologo', '/W4', '/WX', '/Od', '/Zi', '/utf-8', '/D_CRT_SECURE_NO_WARNINGS', '/DUNICODE', '/D_UNICODE', "/I$root\core\include", "/I$root\app\include") + $srcFiles + @('brloop.res', '/Fe:brloop.exe', '/Fd:brloop.pdb', '/link', 'user32.lib', 'gdi32.lib', 'shell32.lib', 'winmm.lib', 'comctl32.lib', 'comdlg32.lib', 'psapi.lib', 'uxtheme.lib', 'advapi32.lib')
+            & $cl $clArgs
+          }
+          finally { Pop-Location }
+          New-Item -ItemType Directory -Force -Path (Join-Path $dbg 'assets\fonts') | Out-Null
+          Copy-Item -Path (Join-Path $root 'app\assets\fonts\*') -Destination (Join-Path $dbg 'assets\fonts') -Force
+          $gen = Join-Path $dbg 'make_synthetic_brstm.exe'
+          & $cl @('/nologo', '/W4', '/WX', '/O2', '/D_CRT_SECURE_NO_WARNINGS', "$root\core\tests\make_synthetic_brstm.c", "/Fe:$gen")
+          & $gen (Join-Path $dbg 'stereo.brstm') 2 0 40
+          & $gen (Join-Path $dbg 'quad.brstm') 4 0 40
+          [IO.File]::WriteAllBytes((Join-Path $dbg 'bad.brstm'), [byte[]](0, 1, 2, 3))
+          $env:MKW_SETTINGS_DIR = Join-Path $cov 'settings'
+          $oc = Join-Path $env:ProgramFiles 'OpenCppCoverage\OpenCppCoverage.exe'
+          $ErrorActionPreference = 'Continue'
+          & $oc --modules "$dbg*" --sources "$root\app\src*" --export_type "cobertura:$cov\coverage.xml" -- (Join-Path $dbg 'brloop.exe') --selftest (Join-Path $dbg 'stereo.brstm') (Join-Path $dbg 'quad.brstm') --invalid (Join-Path $dbg 'bad.brstm') --report (Join-Path $cov 'selftest.txt') | Out-Null
+          $selftest = $LASTEXITCODE
+          Write-Host "EXIT=$selftest"
+          if (Test-Path (Join-Path $cov 'selftest.txt')) { Get-Content (Join-Path $cov 'selftest.txt') -Tail 5 }
+          $ErrorActionPreference = 'Stop'
+          Get-Content (Join-Path $cov 'selftest.txt')
+          if (-not (Test-Path "$cov\coverage.xml")) { throw 'coverage.xml no generado' }
+          exit 0
+      - name: Cobertura UI logic tests
+        shell: pwsh
+        run: |
+          $root = (Get-Location).Path
+          $cov = Join-Path $root 'coverage'
+          $exe = Join-Path $root 'app\build\ui_logic_tests.exe'
+          if (-not (Test-Path $exe)) { throw 'ui_logic_tests.exe not found' }
+          $env:MKW_SETTINGS_DIR = Join-Path $cov 'settings'
+          $oc = Join-Path $env:ProgramFiles 'OpenCppCoverage\OpenCppCoverage.exe'
+          $ErrorActionPreference = 'Continue'
+          $output = & $oc --modules "$root\app\build\ui_logic_tests*" --sources "$root\app\src*" --export_type "cobertura:$cov\logic.xml" -- $exe 2>&1
+          $tests = $LASTEXITCODE
+          $output
+          $ErrorActionPreference = 'Stop'
+          if ($tests -ne 0) { throw "ui_logic_tests reported $tests failures" }
+          if (-not (Test-Path "$cov\logic.xml")) { throw 'logic.xml no generado' }
+      - name: Cobertura herramientas de core
+        shell: pwsh
+        run: |
+          $root = (Get-Location).Path
+          $cov = Join-Path $root 'coverage'
+          $oc = Join-Path $env:ProgramFiles 'OpenCppCoverage\OpenCppCoverage.exe'
+          $env:MKW_SETTINGS_DIR = Join-Path $cov 'settings'
+          $gen = Join-Path $cov 'make_synthetic_brstm.exe'
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $msvcDir = Get-ChildItem (Join-Path $vs 'VC\Tools\MSVC') -Directory | Sort-Object { [version]$_.Name } | Select-Object -Last 1
+          $msvc = $msvcDir.FullName
+          $cl = Join-Path $msvc 'bin\Hostx64\x64\cl.exe'
+          $kitRoot = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows Kits\Installed Roots' -ErrorAction SilentlyContinue).KitsRoot10
+          if (-not $kitRoot) { $kitRoot = "${env:ProgramFiles(x86)}\Windows Kits\10" }
+          $kitVer = Get-ChildItem (Join-Path $kitRoot 'Include') -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' -and (Test-Path (Join-Path $_.FullName 'um\windows.h')) } | Sort-Object { [version]$_.Name } | Select-Object -Last 1
+          $kit = $kitVer.Name
+          $env:INCLUDE = (@((Join-Path $msvc 'include'), (Join-Path $kitRoot "Include\$kit\ucrt"), (Join-Path $kitRoot "Include\$kit\shared"), (Join-Path $kitRoot "Include\$kit\um"), (Join-Path $kitRoot "Include\$kit\winrt")) -join ';')
+          $env:LIB = (@((Join-Path $msvc 'lib\x64'), (Join-Path $kitRoot "Lib\$kit\ucrt\x64"), (Join-Path $kitRoot "Lib\$kit\um\x64")) -join ';')
+          $env:PATH = (Join-Path $msvc 'bin\Hostx64\x64') + ';' + $env:PATH
+          $genSrc = Join-Path $root 'core\tests\make_synthetic_brstm.c'
+          & $cl @('/nologo', '/W4', '/WX', '/O2', '/D_CRT_SECURE_NO_WARNINGS', $genSrc, "/Fe:$gen")
+          & $gen (Join-Path $cov 'stereo.brstm') 2 0 40
+          & $gen (Join-Path $cov 'quad.brstm') 4 0 40
+          [IO.File]::WriteAllBytes((Join-Path $cov 'bad.brstm'), [byte[]](0, 1, 2, 3))
+          $info = Join-Path $root 'core\build\brstm_info.exe'
+          $decode = Join-Path $root 'core\build\brstm_decode.exe'
+          $chans = Join-Path $root 'core\build\brstm_channels.exe'
+          function Invoke-CoreTool {
+            param($Exe, [string[]]$ToolArgs, $Xml, $Expected)
+            $proc = Start-Process -FilePath $oc -NoNewWindow -Wait -PassThru -ArgumentList (@('--modules', "$root\core\build*", '--sources', "$root\core\src*", '--export_type', "cobertura:$Xml", '--', $Exe) + $ToolArgs)
+            $code = $proc.ExitCode
+            if ($code -ne $Expected) { throw "$Exe exited $code, expected $Expected" }
+            if (-not (Test-Path $Xml)) { throw "coverage report $Xml was not written" }
+          }
+          Invoke-CoreTool $info @(Join-Path $cov 'stereo.brstm') "$cov\core-info.xml" 0
+          Invoke-CoreTool $info @(Join-Path $cov 'bad.brstm') "$cov\core-info-invalid.xml" 2
+          Invoke-CoreTool $decode @(Join-Path $cov 'stereo.brstm', (Join-Path $cov 'decode.wav')) "$cov\core-decode.xml" 1
+          Invoke-CoreTool $decode @(Join-Path $cov 'bad.brstm', "$cov\decode-bad.wav") "$cov\core-decode-invalid.xml" 1
+          Invoke-CoreTool $chans @(Join-Path $cov 'stereo.brstm') "$cov\core-channels.xml" 0
+          Invoke-CoreTool $chans @(Join-Path $cov 'bad.brstm') "$cov\core-channels-invalid.xml" 1
+      - name: Cache SonarQube packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.sonar/cache
+          key: ${{ runner.os }}-sonar
+          restore-keys: ${{ runner.os }}-sonar
+      - name: SonarQube Scan
+        uses: SonarSource/sonarqube-scan-action@e805d875275f728fac1885b413934be6d7c63f65 # v8.4.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            -Dsonar.cfamily.cobertura.reportPaths=coverage/coverage.xml,coverage/logic.xml,coverage/core-info.xml,coverage/core-info-invalid.xml,coverage/core-decode.xml,coverage/core-decode-invalid.xml,coverage/core-channels.xml,coverage/core-channels-invalid.xml
+
+  # 8. Limpieza de intermedios de build (solo cosmética del runner).
   cleanup:
     runs-on: windows-latest
-    needs: [coverage-selftest, coverage-logic, coverage-core]
+    needs: [sonar]
     if: always()
     steps:
       - shell: pwsh
