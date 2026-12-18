@@ -422,6 +422,24 @@ jobs:
           Invoke-CoreTool $decode @(Join-Path $cov 'bad.brstm', "$cov\decode-bad.wav") "$cov\core-decode-invalid.xml" 1
           Invoke-CoreTool $chans @(Join-Path $cov 'stereo.brstm') "$cov\core-channels.xml" 0
           Invoke-CoreTool $chans @(Join-Path $cov 'bad.brstm') "$cov\core-channels-invalid.xml" 1
+      - name: Inyectar <sources> en reportes de cobertura para SonarQube
+        shell: pwsh
+        run: |
+          $root = (Get-Location).Path
+          $cov = Join-Path $root 'coverage'
+          $srcApp = Join-Path $root 'app\src'
+          $srcCore = Join-Path $root 'core\src'
+          $sourcesBlock = "<sources><source>$srcApp</source><source>$srcCore</source></sources>"
+          Get-ChildItem -Path $cov -Filter '*.xml' | ForEach-Object {
+            $content = Get-Content $_.FullName -Raw
+            if ($content -notmatch '<sources>') {
+              $content = $content -replace '<coverage>', "<coverage>`n$sourcesBlock"
+              Set-Content -Path $_.FullName -Value $content
+              Write-Host "Inyectado <sources> en $($_.Name)"
+            } else {
+              Write-Host "Ya tiene <sources>: $($_.Name)"
+            }
+          }
       - name: Cache SonarQube packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
