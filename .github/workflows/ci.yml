@@ -439,7 +439,7 @@ jobs:
               $s2 = $doc.CreateElement('source'); $s2.InnerText = $srcCore
               $sources.AppendChild($s1) | Out-Null
               $sources.AppendChild($s2) | Out-Null
-              $doc.DocumentElement.PrependChild($sources) | Out-Null
+              $doc.DocumentElement.AppendChild($sources) | Out-Null
               $doc.Save($path)
               Write-Host "Inyectado <sources> en $($_.Name)"
             } else {
