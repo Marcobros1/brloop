@@ -429,21 +429,19 @@ jobs:
           $cov = Join-Path $root 'coverage'
           $srcApp = Join-Path $root 'app\src'
           $srcCore = Join-Path $root 'core\src'
-          $sourcesBlock = "<sources><source>$srcApp</source><source>$srcCore</source></sources>"
           Get-ChildItem -Path $cov -Filter '*.xml' | ForEach-Object {
             $path = $_.FullName
-            $content = Get-Content $path -Raw
-            # OpenCppCoverage puede generar <sources></sources> vacío.
-            # Reemplazarlo por uno con rutas reales si está vacío.
-            if ($content -match '<sources>\s*</sources>') {
-              $content = $content -replace '<sources>\s*</sources>', $sourcesBlock
-              Set-Content -Path $path -Value $content
-              Write-Host "Rellenado <sources> vacío en $($_.Name)"
-            } elseif ($content -notmatch '<source>.+</source>') {
-              # Si no hay <sources> en absoluto, insertar antes de <packages>
-              $content = $content -replace '<packages>', "$sourcesBlock<packages>"
-              Set-Content -Path $path -Value $content
-              Write-Host "Insertado <sources> en $($_.Name)"
+            [xml]$doc = Get-Content $path -Raw
+            $existing = $doc.SelectNodes('//source')
+            if ($existing.Count -eq 0) {
+              $sources = $doc.CreateElement('sources')
+              $s1 = $doc.CreateElement('source'); $s1.InnerText = $srcApp
+              $s2 = $doc.CreateElement('source'); $s2.InnerText = $srcCore
+              $sources.AppendChild($s1) | Out-Null
+              $sources.AppendChild($s2) | Out-Null
+              $doc.DocumentElement.AppendChild($sources) | Out-Null
+              $doc.Save($path)
+              Write-Host "Inyectado <sources> al final en $($_.Name)"
             } else {
               Write-Host "Ya tiene <source>: $($_.Name)"
             }
