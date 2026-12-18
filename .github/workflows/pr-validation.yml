@@ -1,0 +1,65 @@
+name: PR validation
+
+# Bloquea PRs que no cumplan reglas básicas antes de que lleguen a CI.
+# Objetivo: evitar que un agente (o un humano despistado) abra un PR
+# sin contexto, con título sin sentido, o con binarios que no deben ir al repo.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, edited, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validar título del PR (formato convencional)
+        shell: bash
+        run: |
+          TITLE="${{ github.event.pull_request.title }}"
+          if ! echo "$TITLE" | grep -qE '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)\(.+\): .+'; then
+            echo "::error::Título no válido: '$TITLE'"
+            echo "Usa: tipo(alcance): descripción"
+            echo "Ejemplo: feat(ui): añade botón de ficha"
+            echo "Tipos permitidos: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert"
+            exit 1
+          fi
+
+      - name: Validar nombre de rama
+        shell: bash
+        run: |
+          HEAD_REF="${{ github.head_ref }}"
+          if ! echo "$HEAD_REF" | grep -qE '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)/'; then
+            echo "::error::Rama no válida: '$HEAD_REF'"
+            echo "Usa: tipo/nombre-descriptivo"
+            echo "Ejemplo: feat/ci-cd-solid"
+            exit 1
+          fi
+
+      - name: Validar descripción no vacía
+        shell: bash
+        run: |
+          BODY="${{ github.event.pull_request.body }}"
+          if [ -z "$BODY" ] || [ "${#BODY}" -lt 10 ]; then
+            echo "::error::El PR no tiene descripción o es demasiado corta."
+            echo "Añade qué cambia, por qué y cómo se verifica."
+            exit 1
+          fi
+
+      - name: Rechazar binarios en los cambios
+        shell: bash
+        run: |
+          BASE="${{ github.event.pull_request.base.sha }}"
+          HEAD="${{ github.event.pull_request.head.sha }}"
+          FILES=$(git diff --name-only "$BASE" "$HEAD")
+          FORBIDDEN=$(echo "$FILES" | grep -iE '\.(exe|dll|zip|7z|brstm|wav|mp3|dmp|obj|pdb|lib|res|ico)$' || true)
+          if [ -n "$FORBIDDEN" ]; then
+            echo "::error::El PR incluye archivos binarios prohibidos:"
+            echo "$FORBIDDEN"
+            echo "Estos archivos se generan en el build o son audio: no se versionan."
+            exit 1
+          fi

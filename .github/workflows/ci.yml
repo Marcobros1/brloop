@@ -312,8 +312,76 @@ jobs:
           args: >
             -Dsonar.cfamily.cobertura.reportPaths=coverage/coverage.xml,coverage/logic.xml,coverage/core-info.xml,coverage/core-info-invalid.xml,coverage/core-decode.xml,coverage/core-decode-invalid.xml,coverage/core-channels.xml,coverage/core-channels-invalid.xml
 
+      - name: Upload brloop.exe as artifact
+        if: always()
+        shell: pwsh
+        run: |
+          $exe = Join-Path (Get-Location).Path 'app\build\brloop.exe'
+          if (Test-Path $exe) {
+            # Subimos solo el exe principal para que se pueda probar desde el PR.
+            # Los .pdb y .obj no se suben: son intermedios de compilación.
+            $null = New-Item -ItemType Directory -Force -Path "$env:TEMP\artifact"
+            Copy-Item $exe "$env:TEMP\artifact\brloop.exe" -Force
+            echo "artifact=$env:TEMP\artifact" >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Host 'brloop.exe no encontrado, no se sube artifact.'
+          }
+        id: artifact
+
+      - name: Publish artifact
+        if: steps.artifact.outputs.artifact != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: brloop-exe
+          path: ${{ steps.artifact.outputs.artifact }}\brloop.exe
+          retention-days: 30
+
       - name: Remove build intermediates
         if: always()
         shell: pwsh
         run: |
           Get-ChildItem -Recurse -Include *.obj,*.pdb,*.ilk -File -ErrorAction SilentlyContinue | Remove-Item -Force
+
+  # --- PR size: evita PRs descomunados que un agente podría generar sin freno ---
+  pr-size:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Contar líneas cambiadas (sin contar tests ni lockfiles)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          LINES=$(git diff --numstat "$BASE" "$HEAD" -- . ':(exclude)**/*_tests.c' ':(exclude)**/*_test.c' ':(exclude)**/package-lock.json' \
+            | awk '{ added += $1; removed += $2 } END { print added + removed + 0 }')
+          echo "Changed lines: $LINES"
+          echo "### Tamaño del PR: $LINES líneas (sin contar tests)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$LINES" -gt 400 ]; then
+            echo "::error::El PR cambia $LINES líneas sin contar tests (máximo 400). Pártelo en PRs más pequeñas."
+            exit 1
+          fi
+
+  # --- Archivos prohibidos: detección temprana en CI (redundante con pr-validation) ---
+  forbidden-files:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Rechazar binarios en los cambios
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          FILES=$(git diff --name-only "$BASE" "$HEAD")
+          FORBIDDEN=$(echo "$FILES" | grep -iE '\.(exe|dll|zip|7z|brstm|wav|mp3|dmp|obj|pdb|lib|res|ico)$' || true)
+          if [ -n "$FORBIDDEN" ]; then
+            echo "::error::El PR incluye archivos binarios prohibidos:"
+            echo "$FORBIDDEN"
+            echo "Estos archivos se generan en el build o son audio: no se versionan."
+            exit 1
+          fi
