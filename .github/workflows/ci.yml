@@ -422,26 +422,6 @@ jobs:
           Invoke-CoreTool $decode @(Join-Path $cov 'bad.brstm', "$cov\decode-bad.wav") "$cov\core-decode-invalid.xml" 1
           Invoke-CoreTool $chans @(Join-Path $cov 'stereo.brstm') "$cov\core-channels.xml" 0
           Invoke-CoreTool $chans @(Join-Path $cov 'bad.brstm') "$cov\core-channels-invalid.xml" 1
-      - name: Inyectar <sources> en reportes de cobertura para SonarQube
-        shell: pwsh
-        run: |
-          $root = (Get-Location).Path
-          $cov = Join-Path $root 'coverage'
-          $srcApp = Join-Path $root 'app\src'
-          $srcCore = Join-Path $root 'core\src'
-          $sourcesBlock = "<sources><source>$srcApp</source><source>$srcCore</source></sources>"
-          Get-ChildItem -Path $cov -Filter '*.xml' | ForEach-Object {
-            $path = $_.FullName
-            $content = Get-Content $path -Raw
-            if ($content -notmatch '<source>') {
-              # Insertar <sources> inmediatamente después de la apertura de <coverage>
-              $content = $content -replace '(<coverage[^>]*>)', "`$1`n$sourcesBlock"
-              Set-Content -Path $path -Value $content
-              Write-Host "Inyectado <sources> en $($_.Name)"
-            } else {
-              Write-Host "Ya tiene <source>: $($_.Name)"
-            }
-          }
       - name: Cache SonarQube packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -454,7 +434,6 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
           args: >
-            -Dsonar.cfamily.cobertura.reportPaths=coverage/coverage.xml,coverage/logic.xml,coverage/core-info.xml,coverage/core-info-invalid.xml,coverage/core-decode.xml,coverage/core-decode-invalid.xml,coverage/core-channels.xml,coverage/core-channels-invalid.xml
 
   # 8. Limpieza de intermedios de build (solo cosmética del runner).
   cleanup:
