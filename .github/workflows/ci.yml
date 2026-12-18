@@ -242,6 +242,13 @@ jobs:
           $msvcDir = Get-ChildItem (Join-Path $vs 'VC\Tools\MSVC') -Directory | Sort-Object { [version]$_.Name } | Select-Object -Last 1
           $msvc = $msvcDir.FullName
           $cl = Join-Path $msvc 'bin\Hostx64\x64\cl.exe'
+          $kitRoot = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows Kits\Installed Roots' -ErrorAction SilentlyContinue).KitsRoot10
+          if (-not $kitRoot) { $kitRoot = "${env:ProgramFiles(x86)}\Windows Kits\10" }
+          $kitVer = Get-ChildItem (Join-Path $kitRoot 'Include') -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' -and (Test-Path (Join-Path $_.FullName 'um\windows.h')) } | Sort-Object { [version]$_.Name } | Select-Object -Last 1
+          $kit = $kitVer.Name
+          $env:INCLUDE = (@((Join-Path $msvc 'include'), (Join-Path $kitRoot "Include\$kit\ucrt"), (Join-Path $kitRoot "Include\$kit\shared"), (Join-Path $kitRoot "Include\$kit\um"), (Join-Path $kitRoot "Include\$kit\winrt")) -join ';')
+          $env:LIB = (@((Join-Path $msvc 'lib\x64'), (Join-Path $kitRoot "Lib\$kit\ucrt\x64"), (Join-Path $kitRoot "Lib\$kit\um\x64")) -join ';')
+          $env:PATH = (Join-Path $msvc 'bin\Hostx64\x64') + ';' + $env:PATH
           $genSrc = Join-Path $root 'core\tests\make_synthetic_brstm.c'
           $gen = Join-Path $cov 'make_synthetic_brstm.exe'
           & $cl @('/nologo', '/W4', '/WX', '/O2', '/D_CRT_SECURE_NO_WARNINGS', $genSrc, "/Fe:$gen")
