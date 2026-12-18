@@ -54,6 +54,8 @@ jobs:
           fi
 
       - name: Rechazar binarios en los cambios
+        env:
+          HEAD: ${{ github.event.pull_request.head.sha }}
         shell: bash
         run: |
           MERGE_BASE=$(git merge-base HEAD origin/main 2>/dev/null || echo "")
