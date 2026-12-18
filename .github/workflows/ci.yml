@@ -432,12 +432,14 @@ jobs:
           $sourcesBlock = "<sources><source>$srcApp</source><source>$srcCore</source></sources>"
           Get-ChildItem -Path $cov -Filter '*.xml' | ForEach-Object {
             $content = Get-Content $_.FullName -Raw
-            if ($content -notmatch '<sources>') {
+            # OpenCppCoverage puede generar <sources></sources> vacío.
+            # Solo inyectar si no hay elementos <source> con rutas reales.
+            if ($content -notmatch '<source>.+</source>') {
               $content = $content -replace '<coverage>', "<coverage>`n$sourcesBlock"
               Set-Content -Path $_.FullName -Value $content
               Write-Host "Inyectado <sources> en $($_.Name)"
             } else {
-              Write-Host "Ya tiene <sources>: $($_.Name)"
+              Write-Host "Ya tiene <source>: $($_.Name)"
             }
           }
       - name: Cache SonarQube packages
