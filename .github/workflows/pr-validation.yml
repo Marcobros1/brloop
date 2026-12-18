@@ -53,9 +53,9 @@ jobs:
       - name: Rechazar binarios en los cambios
         shell: bash
         run: |
-          BASE="${{ github.event.pull_request.base.sha }}"
-          HEAD="${{ github.event.pull_request.head.sha }}"
-          FILES=$(git diff --name-only "$BASE" "$HEAD")
+          git fetch origin main --depth 1
+          MERGE_BASE=$(git merge-base HEAD origin/main)
+          FILES=$(git diff --name-only "$MERGE_BASE" "$HEAD")
           FORBIDDEN=$(echo "$FILES" | grep -iE '\.(exe|dll|zip|7z|brstm|wav|mp3|dmp|obj|pdb|lib|res|ico)$' || true)
           if [ -n "$FORBIDDEN" ]; then
             echo "::error::El PR incluye archivos binarios prohibidos:"
