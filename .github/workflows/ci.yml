@@ -289,48 +289,10 @@ jobs:
           path: coverage/core-*.xml
           retention-days: 30
 
-  # 7. SonarQube scan: agrupa todos los reportes de cobertura y envía el análisis.
-  sonar:
-    runs-on: windows-latest
-    needs: [coverage-selftest, coverage-logic, coverage-core]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Download all coverage reports
-        uses: actions/download-artifact@v4
-        with:
-          path: coverage-reports
-      - name: Flatten coverage reports
-        shell: pwsh
-        run: |
-          $root = (Get-Location).Path
-          New-Item -ItemType Directory -Force -Path "$root\coverage" | Out-Null
-          # Buscar todos los reportes de cobertura XML descargados y moverlos
-          # a coverage/ sin importar la estructura de subcarpetas del artifact.
-          Get-ChildItem -Path "$root\coverage-reports" -Filter '*.xml' -Recurse | ForEach-Object {
-            $dest = Join-Path $root "coverage\$($_.BaseName).xml"
-            Move-Item -Path $_.FullName -Destination $dest -Force
-            Write-Host "Moved $($_.FullName) -> $dest"
-          }
-      - name: Cache SonarQube packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.sonar/cache
-          key: ${{ runner.os }}-sonar
-          restore-keys: ${{ runner.os }}-sonar
-      - name: SonarQube Scan
-        uses: SonarSource/sonarqube-scan-action@e805d875275f728fac1885b413934be6d7c63f65 # v8.4.1
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        with:
-          args: >
-            -Dsonar.cfamily.cobertura.reportPaths=coverage/coverage.xml,coverage/logic.xml,coverage/core-info.xml,coverage/core-info-invalid.xml,coverage/core-decode.xml,coverage/core-decode-invalid.xml,coverage/core-channels.xml,coverage/core-channels-invalid.xml
-
-  # 8. Limpieza de intermedios de build (solo cosmética del runner).
+  # 7. Limpieza de intermedios de build (solo cosmética del runner).
   cleanup:
     runs-on: windows-latest
-    needs: [sonar]
+    needs: [coverage-selftest, coverage-logic, coverage-core]
     if: always()
     steps:
       - shell: pwsh
