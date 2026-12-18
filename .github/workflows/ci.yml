@@ -232,6 +232,21 @@ jobs:
           $deadline = (Get-Date).AddSeconds(120)
           while (-not (Test-Path $oc) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
           if (-not (Test-Path $oc)) { throw "OpenCppCoverage.exe not found" }
+      - name: Build make_synthetic_brstm.exe
+        shell: pwsh
+        run: |
+          $root = (Get-Location).Path
+          $cov = Join-Path $root 'coverage'
+          New-Item -ItemType Directory -Force -Path $cov | Out-Null
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $msvcDir = Get-ChildItem (Join-Path $vs 'VC\Tools\MSVC') -Directory | Sort-Object { [version]$_.Name } | Select-Object -Last 1
+          $msvc = $msvcDir.FullName
+          $cl = Join-Path $msvc 'bin\Hostx64\x64\cl.exe'
+          $genSrc = Join-Path $root 'core\tests\make_synthetic_brstm.c'
+          $gen = Join-Path $cov 'make_synthetic_brstm.exe'
+          & $cl @('/nologo', '/W4', '/WX', '/O2', '/D_CRT_SECURE_NO_WARNINGS', $genSrc, "/Fe:$gen")
+          if ($LASTEXITCODE -ne 0) { throw "make_synthetic_brstm.exe build failed" }
+
       - name: Run core tools under OpenCppCoverage
         shell: pwsh
         run: |
@@ -240,7 +255,6 @@ jobs:
           $oc = Join-Path $env:ProgramFiles 'OpenCppCoverage\OpenCppCoverage.exe'
           $env:MKW_SETTINGS_DIR = Join-Path $cov 'settings'
           $gen = Join-Path $cov 'make_synthetic_brstm.exe'
-          if (-not (Test-Path $gen)) { throw 'make_synthetic_brstm.exe not found' }
           & $gen (Join-Path $cov 'stereo.brstm') 2 0 40
           & $gen (Join-Path $cov 'quad.brstm') 4 0 40
           [IO.File]::WriteAllBytes((Join-Path $cov 'bad.brstm'), [byte[]](0, 1, 2, 3))
