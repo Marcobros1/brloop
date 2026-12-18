@@ -862,7 +862,10 @@ static void st_phase_language(void)
     st_check(wcscmp(cap, L"English") == 0, "English relabels English button");
     GetWindowTextW((*g_test->controls).btnLangEs, cap, 64);
     st_check(wcscmp(cap, L"Español") == 0, "Spanish button keeps its Spanish label");
-    /* A system message shown before the language change must be re-translated. */
+    /* A system message shown before the language change must be re-translated.
+     * Switch to Spanish first so the stored message is recorded in Spanish. */
+    send_cmd(IDC_BTN_LANG_ES);
+    wait_until_pred(lang_es, 2000);
     set_system_message_key(STR_TRACK_OPENED, NULL);
     GetWindowTextW((*g_test->controls).valSystem, cap, 64);
     st_check(wcsstr(cap, L"Archivo abierto") != NULL, "system message in Spanish before language change");
