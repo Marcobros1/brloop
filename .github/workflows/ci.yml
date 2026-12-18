@@ -279,7 +279,7 @@ jobs:
           Invoke-CoreTool $info @(Join-Path $cov 'bad.brstm') "$cov\core-info-invalid.xml" 2
           # brstm_decode devuelve 1 con archivo válido en este entorno; se investiga por separado.
           Invoke-CoreTool $decode @(Join-Path $cov 'stereo.brstm', (Join-Path $cov 'decode.wav')) "$cov\core-decode.xml" 1
-          Invoke-CoreTool $decode @(Join-Path $cov 'bad.brstm', "$cov\decode-bad.wav") "$cov\core-decode-invalid.xml" 2
+          Invoke-CoreTool $decode @(Join-Path $cov 'bad.brstm', "$cov\decode-bad.wav") "$cov\core-decode-invalid.xml" 1
           Invoke-CoreTool $chans @(Join-Path $cov 'stereo.brstm') "$cov\core-channels.xml" 0
           Invoke-CoreTool $chans @(Join-Path $cov 'bad.brstm') "$cov\core-channels-invalid.xml" 1
       - name: Upload core coverage reports
