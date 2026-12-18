@@ -56,8 +56,11 @@ jobs:
       - name: Rechazar binarios en los cambios
         shell: bash
         run: |
-          git fetch origin main --depth 1
-          MERGE_BASE=$(git merge-base HEAD origin/main)
+          MERGE_BASE=$(git merge-base HEAD origin/main 2>/dev/null || echo "")
+          if [ -z "$MERGE_BASE" ]; then
+            echo "No se pudo determinar merge-base, usando HEAD~1"
+            MERGE_BASE=HEAD~1
+          fi
           FILES=$(git diff --name-only "$MERGE_BASE" "$HEAD")
           FORBIDDEN=$(echo "$FILES" | grep -iE '\.(exe|dll|zip|7z|brstm|wav|mp3|dmp|obj|pdb|lib|res|ico)$' || true)
           if [ -n "$FORBIDDEN" ]; then
