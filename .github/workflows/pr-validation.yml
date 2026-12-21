@@ -21,6 +21,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Validar título del PR (formato convencional)
+        if: github.event.pull_request.user.login != 'dependabot[bot]'
         shell: bash
         run: |
           TITLE="${{ github.event.pull_request.title }}"
@@ -36,7 +37,7 @@ jobs:
         shell: bash
         run: |
           HEAD_REF="${{ github.head_ref }}"
-          if ! echo "$HEAD_REF" | grep -qE '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)/'; then
+          if ! echo "$HEAD_REF" | grep -qE '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert|dependabot)/'; then
             echo "::error::Rama no válida: '$HEAD_REF'"
             echo "Usa: tipo/nombre-descriptivo"
             echo "Ejemplo: feat/ci-cd-solid"
