@@ -23,8 +23,9 @@ jobs:
       - name: Validar título del PR (formato convencional)
         if: github.event.pull_request.user.login != 'dependabot[bot]'
         shell: bash
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
         run: |
-          TITLE="${{ github.event.pull_request.title }}"
           if ! echo "$TITLE" | grep -qE '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)\(.+\): .+'; then
             echo "::error::Título no válido: '$TITLE'"
             echo "Usa: tipo(alcance): descripción"
@@ -35,8 +36,9 @@ jobs:
 
       - name: Validar nombre de rama
         shell: bash
+        env:
+          HEAD_REF: ${{ github.head_ref }}
         run: |
-          HEAD_REF="${{ github.head_ref }}"
           if ! echo "$HEAD_REF" | grep -qE '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert|dependabot)/'; then
             echo "::error::Rama no válida: '$HEAD_REF'"
             echo "Usa: tipo/nombre-descriptivo"
@@ -46,8 +48,9 @@ jobs:
 
       - name: Validar descripción no vacía
         shell: bash
+        env:
+          BODY: ${{ github.event.pull_request.body }}
         run: |
-          BODY="${{ github.event.pull_request.body }}"
           if [ -z "$BODY" ] || [ "${#BODY}" -lt 10 ]; then
             echo "::error::El PR no tiene descripción o es demasiado corta."
             echo "Añade qué cambia, por qué y cómo se verifica."
