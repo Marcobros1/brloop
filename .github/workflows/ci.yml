@@ -76,7 +76,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Download app build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: app-build
           path: app/build
@@ -163,7 +163,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Download app build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: app-build
           path: app/build
@@ -214,7 +214,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Download core build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: core-build
           path: core/build
@@ -298,12 +298,12 @@ jobs:
         with:
           fetch-depth: 0
       - name: Download app build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: app-build
           path: app/build
       - name: Download core build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: core-build
           path: core/build
