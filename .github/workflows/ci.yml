@@ -40,7 +40,7 @@ jobs:
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File core\build.ps1
       - name: Upload core build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: core-build
           path: core/build/*.exe
@@ -58,7 +58,7 @@ jobs:
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File app\build.ps1
       - name: Upload app build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: app-build
           path: |
@@ -148,7 +148,7 @@ jobs:
           if (-not (Test-Path $xml)) { throw 'coverage report was not written' }
           exit 0
       - name: Upload selftest coverage
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-selftest
           path: coverage/coverage.xml
@@ -199,7 +199,7 @@ jobs:
           if ($tests -ne 0) { throw "ui_logic_tests reported $tests failures" }
           if (-not (Test-Path $xml)) { throw 'coverage report was not written' }
       - name: Upload logic coverage
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-logic
           path: coverage/logic.xml
@@ -283,7 +283,7 @@ jobs:
           Invoke-CoreTool $chans @(Join-Path $cov 'stereo.brstm') "$cov\core-channels.xml" 0
           Invoke-CoreTool $chans @(Join-Path $cov 'bad.brstm') "$cov\core-channels-invalid.xml" 1
       - name: Upload core coverage reports
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-core
           path: coverage/core-*.xml
