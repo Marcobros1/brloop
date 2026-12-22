@@ -32,11 +32,12 @@ Nivel de movimiento: "momentos coreografiados, sin bucles". Cuatro efectos de un
 - El estado cambia al instante; el desplazamiento solo acompaña.
 - Clicks aceptados durante el desplazamiento (en controles del modo nuevo).
 
-### 3. Barrido de progreso (paso 5)
+### 3. Barrido de progreso (retirado por decisión del usuario)
 
-- Al cambiar de pista, la barra de progreso se barres 500 ms.
-- Efecto de "sweep": la barra cambia de brillo (brightness) de 1.4 a 1.0 en 500 ms.
-- Implementado en el paint de la barra de progreso personalizada.
+- No hay `progress_sweep` en el árbol de código. El efecto de barrido de la
+  barra de progreso al cambiar de pista fue decidido no implementar
+  (ver `docs/specs/button-style.md`).
+
 
 ## No implementado (decidido explícitamente)
 
