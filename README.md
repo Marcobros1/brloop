@@ -14,16 +14,24 @@ original files directly, without converting them or generating new ones.
 
 ## Status
 
-Early version, Windows only. Playback and looping are checked by automated tests;
-the interface is still under development.
+Versión 1.1.0, Windows only. Playback and looping are checked by automated tests;
+the interface is under active development.
+
+Latest release: [v1.1.0](https://github.com/Marcobros1/brloop/releases/tag/v1.1.0)
+(01/12/2026): MOTION effects, button style A, panel slide between modes,
+live language change.
+
 
 ## Roadmap
 
 - Mobile-style layout: library and file information at the top, playback bar fixed at the bottom.
 - Final color palette, following the Windows system theme.
-- Motion control for the speed dial.
 - Android version.
 - Web version, sharing the playback core where the platforms allow it.
+
+MOTION (four single-cycle effects, Q-160) and button style A (Q-162) were
+released in v1.1.0.
+
 
 ## Requirements
 
